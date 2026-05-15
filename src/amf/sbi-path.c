@@ -33,16 +33,43 @@ int amf_sbi_client_handler(
 {
     if (response) {
         if (response->status == 503 && response->overload_info && response->nf_instance_id) {
-            ogs_info("Storing SMF overload info from NF-ID [%s]", response->nf_instance_id);
 
-            amf_overload_info_t *old_info = ogs_hash_get(amf_self()->overload_peers, 
-                                                        response->nf_instance_id, strlen(response->nf_instance_id));
-            if (old_info) {
-                ogs_free(old_info);
+            if (response->oci_sst != 0) {
+                /* S-NSSAI scope present: store by "sst:sd:dnn" key.
+                 * This is the cross-slice attack vector — SMF-B blamed a slice
+                 * it doesn't own.  Key format: "sst:SSSSSS:dnn" */
+                char snssai_key[128];
+                snprintf(snssai_key, sizeof(snssai_key), "%u:%06x:%s",
+                         response->oci_sst, response->oci_sd,
+                         response->oci_dnn ? response->oci_dnn : "internet");
+
+                ogs_warn("[AMF-OCI] Cross-slice overload stored: key=[%s] metric=%d%% "
+                         "from NF=[%s]",
+                         snssai_key, response->overload_info->reduction_metric,
+                         response->nf_instance_id);
+
+                amf_overload_info_t *old = ogs_hash_get(
+                        amf_self()->overload_peers, snssai_key, OGS_HASH_KEY_STRING);
+                if (old) ogs_free(old);
+                amf_overload_info_t *copy = ogs_memdup(
+                        response->overload_info, sizeof(amf_overload_info_t));
+                ogs_hash_set(amf_self()->overload_peers,
+                             ogs_strdup(snssai_key), OGS_HASH_KEY_STRING, copy);
+            } else {
+                /* No S-NSSAI scope: store by NF-Instance ID (general overload) */
+                ogs_info("[AMF-OCI] General overload stored: NF=[%s] metric=%d%%",
+                         response->nf_instance_id,
+                         response->overload_info->reduction_metric);
+
+                amf_overload_info_t *old = ogs_hash_get(
+                        amf_self()->overload_peers,
+                        response->nf_instance_id, strlen(response->nf_instance_id));
+                if (old) ogs_free(old);
+                amf_overload_info_t *copy = ogs_memdup(
+                        response->overload_info, sizeof(amf_overload_info_t));
+                ogs_hash_set(amf_self()->overload_peers,
+                             response->nf_instance_id, strlen(response->nf_instance_id), copy);
             }
-            
-            amf_overload_info_t *new_info = ogs_memdup(response->overload_info, sizeof(amf_overload_info_t));
-            ogs_hash_set(amf_self()->overload_peers, response->nf_instance_id, strlen(response->nf_instance_id), new_info);
         }
     }
     
@@ -235,28 +262,32 @@ int amf_sess_sbi_discover_and_send(
     ogs_assert(build);
 
 
+    /* Set ran_ue_id BEFORE xact creation so error-recovery path can find the UE */
+    if (ran_ue)
+        sess->ran_ue_id = ran_ue->id;
+    else
+        sess->ran_ue_id = OGS_INVALID_POOL_ID;
+
     xact = ogs_sbi_xact_add(
             sess->id, &sess->sbi, service_type, discovery_option,
             (ogs_sbi_build_f)build, sess, data);
-    
+
     if (xact && service_type == OGS_SBI_SERVICE_TYPE_NSMF_PDUSESSION) {
-        xact->client_cb = amf_sbi_client_handler; // Manually override the callback
+        xact->client_cb = amf_sbi_client_handler;
     }
-    // END ADD
+
     if (!xact) {
         ogs_error("amf_sess_sbi_discover_and_send() failed");
-        r = nas_5gs_send_back_gsm_message(
-                ran_ue_find_by_id(sess->ran_ue_id), sess,
-                OGS_5GMM_CAUSE_PAYLOAD_WAS_NOT_FORWARDED, AMF_NAS_BACKOFF_TIME);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
+        ran_ue_t *recovery_ran_ue = ran_ue_find_by_id(sess->ran_ue_id);
+        if (recovery_ran_ue) {
+            r = nas_5gs_send_back_gsm_message(
+                    recovery_ran_ue, sess,
+                    OGS_5GMM_CAUSE_PAYLOAD_WAS_NOT_FORWARDED, AMF_NAS_BACKOFF_TIME);
+            ogs_expect(r == OGS_OK);
+            ogs_assert(r != OGS_ERROR);
+        }
         return OGS_ERROR;
     }
-//moved from line 237
-       if (ran_ue) {
-        sess->ran_ue_id = ran_ue->id;
-    } else
-        sess->ran_ue_id = OGS_INVALID_POOL_ID;
 
     xact->state = state;
 

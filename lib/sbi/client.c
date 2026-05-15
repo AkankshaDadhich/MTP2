@@ -96,43 +96,104 @@ static void connection_timer_expired(void *data);
 
 //akanksha
 // ADD this new helper function near the top of the file
+/* Parse 3gpp-Sbi-Oci header per 3GPP TS 29.500 §5.2.3.2.9.
+ * Format: semicolon-delimited fields, "Param: value".
+ * Mandatory: Timestamp, Period-of-Validity, Overload-Reduction-Metric, olcScope (NF-Instance etc.)
+ * Optional scope extensions: S-NSSAI (JSON), DNN.
+ * Example 3: Timestamp: ...; Period-of-Validity: 600s; Overload-Reduction-Metric: 50%;
+ *             NF-Instance: <uuid>; S-NSSAI: {"sst": 1, "sd": "A08923"}; DNN: internet */
 static int parse_oci_header(const char *value, ogs_sbi_response_t *res)
 {
-    // ... This function should be the same as the one that caused the "incomplete type" error ...
-    // ... It allocates and populates res->overload_info and res->nf_instance_id ...
-    const char *period_key = "Period-of-Validity=";
-    const char *metric_key = "Overload-Reduction-Metric=";
-    const char *nf_id_key = "NF-Instance=";
+    int period = 0, metric = 0;
 
-    char *period_str = strstr(value, period_key);
-    char *metric_str = strstr(value, metric_key);
-    char *nf_id_str = strstr(value, nf_id_key);
-
-    if (period_str && metric_str && nf_id_str) {
-        int period = 0;
-        int metric = 0;
-        sscanf(period_str + strlen(period_key), "%d", &period);
-        sscanf(metric_str + strlen(metric_key), "%d", &metric);
-
-        res->overload_info = ogs_calloc(1, sizeof(amf_overload_info_t));
-        ogs_expect(res->overload_info);
-
-        res->overload_info->valid_until = time(NULL) + period;
-        res->overload_info->reduction_metric = metric;
-
-        char *start = strchr(nf_id_str, '"');
-        if (!start) return OGS_ERROR;
-        start++;
-        char *end = strchr(start, '"');
-        if (!end) return OGS_ERROR;
-        
-        res->nf_instance_id = ogs_strndup(start, end - start);
-        ogs_expect(res->nf_instance_id);
-        
-        return OGS_OK;
+    /* Period-of-Validity: 60s */
+    const char *pov = strstr(value, "Period-of-Validity:");
+    if (pov) {
+        pov += strlen("Period-of-Validity:");
+        while (*pov == ' ') pov++;
+        sscanf(pov, "%d", &period);
     }
 
-    return OGS_ERROR;
+    /* Overload-Reduction-Metric: 80% */
+    const char *orm = strstr(value, "Overload-Reduction-Metric:");
+    if (orm) {
+        orm += strlen("Overload-Reduction-Metric:");
+        while (*orm == ' ') orm++;
+        sscanf(orm, "%d", &metric);
+    }
+
+    /* NF-Instance: <uuid> */
+    const char *nfi = strstr(value, "NF-Instance:");
+    if (nfi) {
+        nfi += strlen("NF-Instance:");
+        while (*nfi == ' ') nfi++;
+        /* UUID ends at ';', '\r', '\n', or end-of-string */
+        size_t len = strcspn(nfi, ";\r\n");
+        if (len > 0) {
+            if (res->nf_instance_id) ogs_free(res->nf_instance_id);
+            res->nf_instance_id = ogs_strndup(nfi, len);
+            /* strip trailing spaces */
+            char *p = res->nf_instance_id + len - 1;
+            while (p > res->nf_instance_id && *p == ' ') *p-- = '\0';
+        }
+    }
+
+    if (!period || !metric || !res->nf_instance_id) {
+        ogs_warn("[OCI] Mandatory fields missing: period=%d metric=%d nf_id=%s",
+                 period, metric, res->nf_instance_id ? res->nf_instance_id : "NULL");
+        return OGS_ERROR;
+    }
+
+    res->overload_info = ogs_calloc(1, sizeof(amf_overload_info_t));
+    ogs_expect(res->overload_info);
+    res->overload_info->valid_until       = time(NULL) + period;
+    res->overload_info->reduction_metric  = metric;
+
+    /* Optional: S-NSSAI: {"sst": 1, "sd": "000001"} */
+    const char *snssai = strstr(value, "S-NSSAI:");
+    if (snssai) {
+        snssai += strlen("S-NSSAI:");
+        while (*snssai == ' ') snssai++;
+        unsigned int sst = 0;
+        char sd_str[16] = {0};
+        /* JSON format: {"sst": N, "sd": "SSSSSS"} */
+        const char *sst_p = strstr(snssai, "\"sst\"");
+        const char *sd_p  = strstr(snssai, "\"sd\"");
+        if (sst_p) sscanf(sst_p + 5, " : %u", &sst);
+        if (sd_p) {
+            const char *q = strchr(sd_p + 4, '"');
+            if (q) { q++; sscanf(q, "%15[^\"]", sd_str); }
+        }
+        if (sst > 0) {
+            unsigned int sd_val = 0;
+            if (sd_str[0]) sscanf(sd_str, "%x", &sd_val);
+            res->oci_sst = (uint8_t)sst;
+            res->oci_sd  = sd_val;
+            ogs_warn("[OCI] S-NSSAI scope parsed: sst=%u sd=%06x", sst, sd_val);
+        }
+    }
+
+    /* Optional: DNN: internet */
+    const char *dnn = strstr(value, "DNN:");
+    if (dnn) {
+        dnn += strlen("DNN:");
+        while (*dnn == ' ') dnn++;
+        size_t len = strcspn(dnn, ";\r\n");
+        if (len > 0) {
+            if (res->oci_dnn) ogs_free(res->oci_dnn);
+            res->oci_dnn = ogs_strndup(dnn, len);
+            char *p = res->oci_dnn + len - 1;
+            while (p > res->oci_dnn && *p == ' ') *p-- = '\0';
+        }
+    }
+
+    ogs_warn("[OCI] Parsed: metric=%d%% period=%ds NF=%s sst=%u sd=%06x dnn=%s",
+             metric, period,
+             res->nf_instance_id ? res->nf_instance_id : "N/A",
+             res->oci_sst, res->oci_sd,
+             res->oci_dnn ? res->oci_dnn : "N/A");
+
+    return OGS_OK;
 }
 //=============
 void ogs_sbi_client_init(int num_of_sockinfo_pool, int num_of_connection_pool)

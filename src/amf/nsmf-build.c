@@ -51,41 +51,38 @@ ogs_sbi_request_t *amf_nsmf_pdusession_build_create_sm_context(
     ogs_assert(amf_ue);
      ogs_assert(amf_ue->nas.access_type);
 //akanksha
-   // char *target_smf_id = amf_smf_selection_get_instance_id(sess);
-    // Hardcode the SMF NF-Instance ID for your test.
-    // Replace this with the actual ID of your SMF from your logs.
-    // The ID from your log is: "f243b496-93d5-41f0-b36c-25f58b7b39e5"
-    //const char *target_smf_id = "04e6cc2e-94c5-41f0-8b4c-8b669af5342c";
-    char *target_smf_id = amf_smf_selection_get_instance_id(sess);
+    /* Cross-slice OCI check per 3GPP TS 29.500 §6.4.3.4.5.2.2.
+     * Key format matches amf_sbi_client_handler storage: "sst:SSSSSS:dnn".
+     * If this UE's requested slice has an active OCI entry (placed by a
+     * rogue NF claiming S-NSSAI scope), block the request. */
+    {
+        char snssai_key[128];
+        snprintf(snssai_key, sizeof(snssai_key), "%u:%06x:%s",
+                 sess->s_nssai.sst, sess->s_nssai.sd.v,
+                 sess->dnn ? sess->dnn : "internet");
 
-    if (target_smf_id) {
-        ogs_info("Checking for overload on SMF ID [%s]", target_smf_id);
+        ogs_info("[AMF-OCI] Throttle check for S-NSSAI key [%s]", snssai_key);
 
-        amf_overload_info_t *overload_info = ogs_hash_get(amf_self()->overload_peers, 
-                                                          target_smf_id, strlen(target_smf_id));
-// Log whether we found an entry in the hash table
+        amf_overload_info_t *overload_info = ogs_hash_get(
+                amf_self()->overload_peers, snssai_key, OGS_HASH_KEY_STRING);
+
         if (overload_info) {
-            ogs_info("Found overload info: Metric=[%d], Valid Until=[%ld], Current Time=[%ld]",
-                     overload_info->reduction_metric, overload_info->valid_until, time(NULL));
-            
             if (time(NULL) < overload_info->valid_until) {
                 if ((rand() % 100) < overload_info->reduction_metric) {
-                    ogs_warn("Request to SMF [%s] BLOCKED due to overload (metric: %d%%)", 
-                                 target_smf_id, overload_info->reduction_metric);
-                    return NULL; 
-                } else {
-                    ogs_info("Overload throttling check passed (request was not blocked).");
+                    ogs_warn("[AMF-OCI] *** REQUEST BLOCKED *** Slice [%s] throttled "
+                             "at %d%% — cross-slice OCI poisoning attack active",
+                             snssai_key, overload_info->reduction_metric);
+                    return NULL;
                 }
+                ogs_info("[AMF-OCI] Throttle passed for slice [%s]", snssai_key);
+            } else {
+                ogs_info("[AMF-OCI] OCI entry expired for slice [%s], removing", snssai_key);
+                ogs_hash_set(amf_self()->overload_peers,
+                             snssai_key, OGS_HASH_KEY_STRING, NULL);
+                ogs_free(overload_info);
             }
         } else {
-            ogs_info("No overload info found for this SMF. Proceeding normally.");
-        }
-
-        // The expiry check is combined with the main check now.
-        if (overload_info && time(NULL) >= overload_info->valid_until) {
-            ogs_info("Overload period for SMF [%s] expired, removing.", target_smf_id);
-            ogs_hash_set(amf_self()->overload_peers, target_smf_id, strlen(target_smf_id), NULL);
-            ogs_free(overload_info);
+            ogs_info("[AMF-OCI] No active OCI for slice [%s]", snssai_key);
         }
     }
     // ================= END OF YOUR ADDED CODE ==================

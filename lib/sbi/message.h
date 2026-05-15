@@ -660,6 +660,9 @@ typedef struct ogs_sbi_response_s {
     //akanksha
     amf_overload_info_t *overload_info;
     char *nf_instance_id;
+    uint8_t oci_sst;
+    uint32_t oci_sd;
+    char *oci_dnn;
 } ogs_sbi_response_t;
 
 void ogs_sbi_message_init(int num_of_request_pool, int num_of_response_pool);
