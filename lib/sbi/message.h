@@ -663,6 +663,10 @@ typedef struct ogs_sbi_response_s {
     uint8_t oci_sst;
     uint32_t oci_sd;
     char *oci_dnn;
+    /* HMAC scope token from OCI Scope-Token field.
+     * Format: nf_id|sst|sd_hex|dnn|expiry_unix|hmac_sha256_hex
+     * Issued by NRF at registration; binds OCI scope to verified S-NSSAI. */
+    char *oci_scope_token;
 } ogs_sbi_response_t;
 
 void ogs_sbi_message_init(int num_of_request_pool, int num_of_response_pool);

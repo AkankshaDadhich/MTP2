@@ -28,55 +28,138 @@
 // //akanksha
 // =================== ADD THIS NEW FUNCTION ===================
 // This is our new, AMF-specific handler for SBI client responses.
+/* =====================================================================
+ * DEFENSE CONFIGURATION
+ * =====================================================================
+ * Set ORACLE_DEFENSE_ENABLED to control which stage is active:
+ *
+ *  0 → No defense: raw cross-slice attack observable (Stage 0)
+ *  1 → Oracle patent baseline (WO 2023/038756 A1):
+ *        Validates OCI S-NSSAI against the sender's NRF-registered
+ *        smfInfo profile.  Blocks the attack when SMF-B's profile
+ *        only lists sd=000002.
+ *        GAP: if the rogue SMF adds sd=000001 to its NRF profile
+ *        (smf_B.yaml info.s_nssai), this check passes → bypass.
+ */
+#define ORACLE_DEFENSE_ENABLED 1
+
 int amf_sbi_client_handler(
         int status, ogs_sbi_response_t *response, void *data)
 {
     if (response) {
-        if (response->status == 503 && response->overload_info && response->nf_instance_id) {
+        if (response->status == 503 &&
+                response->overload_info && response->nf_instance_id) {
 
             if (response->oci_sst != 0) {
-                /* S-NSSAI scope present: store by "sst:sd:dnn" key.
-                 * This is the cross-slice attack vector — SMF-B blamed a slice
-                 * it doesn't own.  Key format: "sst:SSSSSS:dnn" */
+                /* S-NSSAI-scoped OCI — the cross-slice attack vector */
                 char snssai_key[128];
                 snprintf(snssai_key, sizeof(snssai_key), "%u:%06x:%s",
                          response->oci_sst, response->oci_sd,
                          response->oci_dnn ? response->oci_dnn : "internet");
 
-                ogs_warn("[AMF-OCI] Cross-slice overload stored: key=[%s] metric=%d%% "
-                         "from NF=[%s]",
-                         snssai_key, response->overload_info->reduction_metric,
+#if ORACLE_DEFENSE_ENABLED
+                /* ----------------------------------------------------------
+                 * Oracle Defense (WO 2023/038756 A1)
+                 * Fetch the sender's NF profile from the local NRF cache and
+                 * verify that the claimed S-NSSAI is listed in smfInfo.
+                 * If not → cross-slice forgery → discard OCI silently.
+                 *
+                 * Bypass scenario: rogue SMF registers with BOTH
+                 * sd=000001 AND sd=000002 in its NRF profile (smf_B.yaml
+                 * info.s_nssai).  Oracle check passes → attack succeeds.
+                 * ---------------------------------------------------------- */
+                {
+                    ogs_sbi_nf_instance_t *smf_inst =
+                        ogs_sbi_nf_instance_find(response->nf_instance_id);
+
+                    if (!smf_inst) {
+                        ogs_warn("[Oracle-AMF] NF [%.36s] NOT in NRF cache "
+                                 "— OCI discarded (scope unverifiable)",
+                                 response->nf_instance_id);
+                        goto amf_skip_oci;
+                    }
+
+                    ogs_s_nssai_t oci_nssai;
+                    memset(&oci_nssai, 0, sizeof(oci_nssai));
+                    oci_nssai.sst  = response->oci_sst;
+                    oci_nssai.sd.v = response->oci_sd;
+
+                    bool slice_owned = false;
+                    ogs_sbi_nf_info_t *nf_info = NULL;
+                    ogs_list_for_each(&smf_inst->nf_info_list, nf_info) {
+                        if (nf_info->nf_type == OpenAPI_nf_type_SMF) {
+                            if (ogs_sbi_check_smf_info_slice(
+                                    &nf_info->smf, &oci_nssai,
+                                    response->oci_dnn ?
+                                        response->oci_dnn :
+                                        (char *)"internet")) {
+                                slice_owned = true;
+                                break;
+                            }
+                        }
+                    }
+
+                    if (!slice_owned) {
+                        ogs_warn("[Oracle-AMF] *** OCI REJECTED *** "
+                                 "NF [%.36s] claimed S-NSSAI %u:%06x "
+                                 "NOT in NRF profile → attack BLOCKED",
+                                 response->nf_instance_id,
+                                 response->oci_sst, response->oci_sd);
+                        goto amf_skip_oci;
+                    }
+
+                    ogs_warn("[Oracle-AMF] OCI scope VERIFIED: "
+                             "S-NSSAI %u:%06x IS in NF [%.36s] NRF profile "
+                             "— OCI accepted (bypass if profile was poisoned)",
+                             response->oci_sst, response->oci_sd,
+                             response->nf_instance_id);
+                }
+#endif /* ORACLE_DEFENSE_ENABLED */
+
+                ogs_warn("[AMF-OCI] Cross-slice overload STORED: "
+                         "key=[%s] metric=%d%% from NF=[%.36s]",
+                         snssai_key,
+                         response->overload_info->reduction_metric,
                          response->nf_instance_id);
 
-                amf_overload_info_t *old = ogs_hash_get(
-                        amf_self()->overload_peers, snssai_key, OGS_HASH_KEY_STRING);
-                if (old) ogs_free(old);
-                amf_overload_info_t *copy = ogs_memdup(
-                        response->overload_info, sizeof(amf_overload_info_t));
-                ogs_hash_set(amf_self()->overload_peers,
-                             ogs_strdup(snssai_key), OGS_HASH_KEY_STRING, copy);
+                {
+                    amf_overload_info_t *old = ogs_hash_get(
+                            amf_self()->overload_peers,
+                            snssai_key, OGS_HASH_KEY_STRING);
+                    if (old) ogs_free(old);
+                    amf_overload_info_t *copy = ogs_memdup(
+                            response->overload_info,
+                            sizeof(amf_overload_info_t));
+                    ogs_hash_set(amf_self()->overload_peers,
+                                 ogs_strdup(snssai_key),
+                                 OGS_HASH_KEY_STRING, copy);
+                }
+
             } else {
-                /* No S-NSSAI scope: store by NF-Instance ID (general overload) */
-                ogs_info("[AMF-OCI] General overload stored: NF=[%s] metric=%d%%",
+                /* No S-NSSAI scope: general NF overload, store by NF-ID */
+                ogs_info("[AMF-OCI] General overload stored: "
+                         "NF=[%s] metric=%d%%",
                          response->nf_instance_id,
                          response->overload_info->reduction_metric);
 
                 amf_overload_info_t *old = ogs_hash_get(
                         amf_self()->overload_peers,
-                        response->nf_instance_id, strlen(response->nf_instance_id));
+                        response->nf_instance_id,
+                        strlen(response->nf_instance_id));
                 if (old) ogs_free(old);
                 amf_overload_info_t *copy = ogs_memdup(
                         response->overload_info, sizeof(amf_overload_info_t));
                 ogs_hash_set(amf_self()->overload_peers,
-                             response->nf_instance_id, strlen(response->nf_instance_id), copy);
+                             response->nf_instance_id,
+                             strlen(response->nf_instance_id), copy);
             }
         }
     }
-    
-    // After our logic, call the original generic handler to continue the normal event processing flow.
+
+amf_skip_oci:
     return ogs_sbi_client_handler(status, response, data);
 }
-// =============================================================
+/* ===================================================================== */
 
 
 int amf_sbi_open(void)

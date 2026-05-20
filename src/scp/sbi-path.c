@@ -19,6 +19,13 @@
 
 #include "sbi-path.h"
 
+/* =====================================================================
+ * SCP Oracle Defense (WO 2023/038756 A1) — same flag as AMF side.
+ * 1 → validate OCI S-NSSAI against sender's NRF profile; strip if mismatch.
+ * 0 → forward OCI unchanged (raw attack passes through to AMF).
+ * ===================================================================== */
+#define ORACLE_DEFENSE_ENABLED 1
+
 static int request_handler(ogs_sbi_request_t *request, void *data);
 static int response_handler(
         int status, ogs_sbi_response_t *response, void *data);
@@ -701,6 +708,62 @@ static int response_handler(
         else
             ogs_error("No NF-Instance ID");
     }
+
+#if ORACLE_DEFENSE_ENABLED
+    /* ------------------------------------------------------------------
+     * SCP Oracle Defense (WO 2023/038756 A1)
+     * When a 503+OCI arrives through the SCP proxy, verify that the
+     * responding NF's NRF-registered smfInfo includes the claimed S-NSSAI.
+     * If not, strip the 3gpp-sbi-oci header before forwarding so the
+     * consuming AMF never stores the cross-slice overload entry.
+     *
+     * Note: response->oci_sst/sd/dnn are populated by client.c
+     * (parse_oci_header) for all NF types after the client.c patch.
+     * ------------------------------------------------------------------ */
+    if (response->status == 503 &&
+            response->oci_sst != 0 &&
+            response->nf_instance_id &&
+            assoc->nf_service_producer) {
+
+        ogs_sbi_nf_instance_t *smf_inst = assoc->nf_service_producer;
+
+        ogs_s_nssai_t oci_nssai;
+        memset(&oci_nssai, 0, sizeof(oci_nssai));
+        oci_nssai.sst  = response->oci_sst;
+        oci_nssai.sd.v = response->oci_sd;
+
+        bool slice_owned = false;
+        ogs_sbi_nf_info_t *nf_info = NULL;
+        ogs_list_for_each(&smf_inst->nf_info_list, nf_info) {
+            if (nf_info->nf_type == OpenAPI_nf_type_SMF) {
+                if (ogs_sbi_check_smf_info_slice(
+                        &nf_info->smf, &oci_nssai,
+                        response->oci_dnn ?
+                            response->oci_dnn : (char *)"internet")) {
+                    slice_owned = true;
+                    break;
+                }
+            }
+        }
+
+        if (!slice_owned) {
+            ogs_warn("[Oracle-SCP] *** OCI STRIPPED *** "
+                     "NF [%.36s] claimed S-NSSAI %u:%06x "
+                     "NOT in NRF profile — removing OCI before forwarding",
+                     response->nf_instance_id,
+                     response->oci_sst, response->oci_sd);
+            /* Remove the header so AMF never sees it */
+            ogs_sbi_header_set(response->http.headers,
+                               "3gpp-sbi-oci", NULL);
+        } else {
+            ogs_warn("[Oracle-SCP] OCI scope VERIFIED: "
+                     "S-NSSAI %u:%06x IS in NF [%.36s] profile — forwarding "
+                     "(bypass possible if NRF profile was poisoned)",
+                     response->oci_sst, response->oci_sd,
+                     response->nf_instance_id);
+        }
+    }
+#endif /* ORACLE_DEFENSE_ENABLED */
 
     scp_assoc_remove(assoc);
 

@@ -840,17 +840,14 @@ static void check_multi_info(ogs_sbi_client_t *client)
                 if (content_type)
                     ogs_sbi_header_set(response->http.headers,
                             OGS_SBI_CONTENT_TYPE, content_type);
-                //akanksha
-                        // ADD THIS BLOCK
-                // Copy the parsed OCI data from the connection context
-                // to the final response object.
-                if (ogs_sbi_self()->nf_instance->nf_type == OpenAPI_nf_type_AMF) {
+                /* Parse OCI header for any NF that does scope validation (AMF, SCP).
+                 * Previously AMF-only; extended so SCP Oracle check also works. */
                 if (conn->oci_header_value) {
-                    ogs_info("AMF received OCI header from SMF: %s", conn->oci_header_value);
+                    ogs_info("[OCI-parse] NF-type=%d header: %s",
+                             ogs_sbi_self()->nf_instance->nf_type,
+                             conn->oci_header_value);
                     parse_oci_header(conn->oci_header_value, response);
                 }
-            }
-                // END OF ADDED BLOCK
                 if (conn->location)
                     ogs_sbi_header_set(response->http.headers,
                             OGS_SBI_LOCATION, conn->location);
