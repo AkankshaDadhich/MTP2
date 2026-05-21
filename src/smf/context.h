@@ -158,6 +158,10 @@ typedef struct smf_context_s {
 #define SMF_UE_IS_LAST_SESSION(__sMF) \
      ((__sMF) && (ogs_list_count(&(__sMF)->sess_list)) == 1)
     ogs_list_t      smf_ue_list;
+
+    /* NRF-issued HMAC scope token received at registration.
+     * Opaque to SMF; appended to OCI so AMF/SCP can verify it. */
+    char            *oci_scope_token;
 } smf_context_t;
 
 typedef struct smf_gtp_node_s {

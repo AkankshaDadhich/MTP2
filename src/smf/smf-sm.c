@@ -857,6 +857,27 @@ void smf_state_operational(ogs_fsm_t *s, smf_event_t *e)
      *   - If zero, the FSM has already been finalized by event_termination(),
      *     so we log and drop the event to allow graceful shutdown.
      */
+                /* Stage 3: Extract NRF-issued scope token from registration
+                 * response.  The NRF only issues a token for S-NSSAIs that
+                 * the operator NSSF policy authorises for this SMF.  SMF
+                 * stores it opaquely and appends it to every OCI header. */
+                if (sbi_message.res_status == OGS_SBI_HTTP_STATUS_CREATED ||
+                        sbi_message.res_status == OGS_SBI_HTTP_STATUS_OK) {
+                    const char *tok = ogs_sbi_header_get(
+                            sbi_response->http.headers, "Nrf-Scope-Token");
+                    if (tok) {
+                        if (smf_self()->oci_scope_token)
+                            ogs_free(smf_self()->oci_scope_token);
+                        smf_self()->oci_scope_token = ogs_strdup(tok);
+                        ogs_warn("[Token-SMF] NRF scope token stored "
+                                 "(len=%zu): %.50s...",
+                                 strlen(tok), tok);
+                    } else {
+                        ogs_warn("[Token-SMF] NRF registration response "
+                                 "contained NO scope token");
+                    }
+                }
+
                 if (OGS_FSM_STATE(&nf_instance->sm)) {
                     e->h.sbi.message = &sbi_message;
                     ogs_fsm_dispatch(&nf_instance->sm, e);

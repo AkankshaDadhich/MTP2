@@ -58,7 +58,7 @@ typedef struct connection_s {
 
     char *location;
     char *producer_id;
-
+    char *nrf_scope_token;
 
     //akanksha
      // ADD THESE TWO FIELDS
@@ -184,6 +184,20 @@ static int parse_oci_header(const char *value, ogs_sbi_response_t *res)
             res->oci_dnn = ogs_strndup(dnn, len);
             char *p = res->oci_dnn + len - 1;
             while (p > res->oci_dnn && *p == ' ') *p-- = '\0';
+        }
+    }
+
+    /* Optional: Scope-Token: <nrf_issued_hmac_token> */
+    const char *stok = strstr(value, "Scope-Token:");
+    if (stok) {
+        stok += strlen("Scope-Token:");
+        while (*stok == ' ') stok++;
+        size_t len = strcspn(stok, ";\r\n");
+        if (len > 0) {
+            if (res->oci_scope_token) ogs_free(res->oci_scope_token);
+            res->oci_scope_token = ogs_strndup(stok, len);
+            char *p = res->oci_scope_token + len - 1;
+            while (p > res->oci_scope_token && *p == ' ') *p-- = '\0';
         }
     }
 
@@ -729,6 +743,8 @@ static void connection_free(connection_t *conn)
         ogs_free(conn->location);
     if (conn->producer_id)
         ogs_free(conn->producer_id);
+    if (conn->nrf_scope_token)
+        ogs_free(conn->nrf_scope_token);
 
     if (conn->memory)
         ogs_free(conn->memory);
@@ -854,6 +870,9 @@ static void check_multi_info(ogs_sbi_client_t *client)
                 if (conn->producer_id)
                     ogs_sbi_header_set(response->http.headers,
                             OGS_SBI_CUSTOM_PRODUCER_ID, conn->producer_id);
+                if (conn->nrf_scope_token)
+                    ogs_sbi_header_set(response->http.headers,
+                            "Nrf-Scope-Token", conn->nrf_scope_token);
 
                 if (conn->memory_overflow == true)
                     level = OGS_LOG_ERROR;
@@ -1043,9 +1062,16 @@ static size_t header_cb(void *ptr, size_t size, size_t nmemb, void *data)
 
         if (conn->oci_header_value)
             ogs_free(conn->oci_header_value);
-        
+
         conn->oci_header_value = ogs_strndup(value_start, strcspn(value_start, "\r\n"));
         ogs_assert(conn->oci_header_value);
+    } else if (ogs_strncasecmp(header_line, "Nrf-Scope-Token:", 16) == 0) {
+        const char *value_start = header_line + 16;
+        while (*value_start == ' ') value_start++;
+        if (conn->nrf_scope_token)
+            ogs_free(conn->nrf_scope_token);
+        conn->nrf_scope_token = ogs_strndup(value_start, strcspn(value_start, "\r\n"));
+        ogs_assert(conn->nrf_scope_token);
     }
 
 

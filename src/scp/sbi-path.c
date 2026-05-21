@@ -18,6 +18,7 @@
  */
 
 #include "sbi-path.h"
+#include <time.h>
 
 /* =====================================================================
  * SCP Oracle Defense (WO 2023/038756 A1) — same flag as AMF side.
@@ -25,6 +26,72 @@
  * 0 → forward OCI unchanged (raw attack passes through to AMF).
  * ===================================================================== */
 #define ORACLE_DEFENSE_ENABLED 1
+
+/* Stage 3: NRF-backed HMAC scope token verification at SCP */
+#define TOKEN_DEFENSE_ENABLED  1
+#define SCP_SCOPE_TOKEN_SECRET  "OCI_NRF_SCOPE_SECRET_KEY_2024"
+#define SCP_SHA256_DIGEST_SIZE  32
+
+static int scp_verify_scope_token(
+        const char *token,
+        uint8_t oci_sst, uint32_t oci_sd,
+        const char **reason)
+{
+    char buf[600];
+    char payload[512];
+    char mac_hex[SCP_SHA256_DIGEST_SIZE * 2 + 1];
+    uint8_t mac[SCP_SHA256_DIGEST_SIZE];
+    char *saveptr = NULL;
+    char *p_nfid, *p_sst, *p_sd, *p_dnn, *p_expiry, *p_hmac;
+    long expiry;
+    unsigned int tok_sst = 0, tok_sd = 0;
+    int k;
+
+    if (!token || !*token) { *reason = "no token"; return -1; }
+
+    strncpy(buf, token, sizeof(buf) - 1);
+    buf[sizeof(buf) - 1] = '\0';
+
+    p_nfid   = strtok_r(buf,  "|", &saveptr);
+    p_sst    = strtok_r(NULL, "|", &saveptr);
+    p_sd     = strtok_r(NULL, "|", &saveptr);
+    p_dnn    = strtok_r(NULL, "|", &saveptr);
+    p_expiry = strtok_r(NULL, "|", &saveptr);
+    p_hmac   = strtok_r(NULL, "|", &saveptr);
+
+    if (!p_nfid || !p_sst || !p_sd || !p_dnn || !p_expiry || !p_hmac) {
+        *reason = "malformed token"; return -1;
+    }
+
+    expiry = strtol(p_expiry, NULL, 10);
+    if (time(NULL) > expiry) { *reason = "token expired"; return -1; }
+
+    snprintf(payload, sizeof(payload),
+             "%s|%s|%s|%s|%s", p_nfid, p_sst, p_sd, p_dnn, p_expiry);
+
+    ogs_hmac_sha256(
+        (const uint8_t *)SCP_SCOPE_TOKEN_SECRET,
+        (uint32_t)strlen(SCP_SCOPE_TOKEN_SECRET),
+        (const uint8_t *)payload, (uint32_t)strlen(payload),
+        mac, SCP_SHA256_DIGEST_SIZE);
+
+    for (k = 0; k < SCP_SHA256_DIGEST_SIZE; k++)
+        snprintf(mac_hex + k * 2, 3, "%02x", mac[k]);
+
+    if (strcmp(mac_hex, p_hmac) != 0) {
+        *reason = "HMAC mismatch"; return -1;
+    }
+
+    sscanf(p_sst, "%u", &tok_sst);
+    sscanf(p_sd,  "%x", &tok_sd);
+    if ((uint8_t)tok_sst != oci_sst || (uint32_t)tok_sd != oci_sd) {
+        *reason = "scope mismatch (token covers different S-NSSAI)";
+        return -1;
+    }
+
+    *reason = "OK";
+    return 0;
+}
 
 static int request_handler(ogs_sbi_request_t *request, void *data);
 static int response_handler(
@@ -752,7 +819,6 @@ static int response_handler(
                      "NOT in NRF profile — removing OCI before forwarding",
                      response->nf_instance_id,
                      response->oci_sst, response->oci_sd);
-            /* Remove the header so AMF never sees it */
             ogs_sbi_header_set(response->http.headers,
                                "3gpp-sbi-oci", NULL);
         } else {
@@ -761,6 +827,49 @@ static int response_handler(
                      "(bypass possible if NRF profile was poisoned)",
                      response->oci_sst, response->oci_sd,
                      response->nf_instance_id);
+
+#if TOKEN_DEFENSE_ENABLED
+            /* ----------------------------------------------------------
+             * Stage 3: Token verification at SCP (second enforcement
+             * point).  Even if the Oracle check passed (poisoned profile),
+             * the HMAC scope token will expose the unauthorised scope.
+             * ---------------------------------------------------------- */
+            {
+                struct timespec tv0, tv1;
+                const char *reason = NULL;
+                int vr;
+                long ns;
+
+                clock_gettime(CLOCK_MONOTONIC, &tv0);
+                vr = scp_verify_scope_token(
+                        response->oci_scope_token,
+                        response->oci_sst, response->oci_sd,
+                        &reason);
+                clock_gettime(CLOCK_MONOTONIC, &tv1);
+                ns = (tv1.tv_sec - tv0.tv_sec) * 1000000000L +
+                     (tv1.tv_nsec - tv0.tv_nsec);
+
+                if (vr != 0) {
+                    ogs_warn("[Token-SCP] *** OCI STRIPPED *** "
+                             "token invalid: %s "
+                             "| S-NSSAI %u:%06x NF [%.36s] "
+                             "| verify latency: %ld ns (%.2f µs)",
+                             reason,
+                             response->oci_sst, response->oci_sd,
+                             response->nf_instance_id,
+                             ns, (double)ns / 1000.0);
+                    ogs_sbi_header_set(response->http.headers,
+                                       "3gpp-sbi-oci", NULL);
+                } else {
+                    ogs_warn("[Token-SCP] Scope token VALID "
+                             "| S-NSSAI %u:%06x NF [%.36s] "
+                             "| verify latency: %ld ns (%.2f µs)",
+                             response->oci_sst, response->oci_sd,
+                             response->nf_instance_id,
+                             ns, (double)ns / 1000.0);
+                }
+            }
+#endif /* TOKEN_DEFENSE_ENABLED */
         }
     }
 #endif /* ORACLE_DEFENSE_ENABLED */

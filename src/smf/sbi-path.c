@@ -1311,8 +1311,27 @@ void smf_sbi_send_overload_rejection(ogs_sbi_stream_t *stream)
              "Overload-Reduction-Metric: 100%%; NF-Instance: %s; "
              "S-NSSAI: {\"sst\": 1, \"sd\": \"000001\"}; DNN: internet",
              time_buf, smf_nf_instance_id_str);
-    
-    ogs_sbi_header_set(response->http.headers, "3gpp-sbi-oci", oci_header_value);
+
+    /* Stage 3: Append the NRF-issued scope token to the OCI header.
+     * The token was received at NRF registration and binds this NF's
+     * identity to the S-NSSAIs the NSSF authorised it to serve.
+     * AMF/SCP will HMAC-verify the token and compare its scope against
+     * the S-NSSAI claimed in the OCI — mismatch = attack blocked. */
+    if (smf_self()->oci_scope_token) {
+        char oci_with_token[1024];
+        snprintf(oci_with_token, sizeof(oci_with_token),
+                 "%s; Scope-Token: %s",
+                 oci_header_value, smf_self()->oci_scope_token);
+        ogs_sbi_header_set(response->http.headers, "3gpp-sbi-oci",
+                           oci_with_token);
+        ogs_warn("[Token-SMF] OCI sent with Scope-Token (len=%zu)",
+                 strlen(smf_self()->oci_scope_token));
+    } else {
+        ogs_sbi_header_set(response->http.headers, "3gpp-sbi-oci",
+                           oci_header_value);
+        ogs_warn("[Token-SMF] OCI sent WITHOUT Scope-Token "
+                 "(no token from NRF yet)");
+    }
 
     // =======================================================
     // =============== LOG HEADERS TO FILE ===================

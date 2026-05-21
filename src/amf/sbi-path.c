@@ -21,27 +21,103 @@
 #include "nas-path.h"
 #include "ngap-path.h"
 #include "nnrf-handler.h"
-#include "ogs-app.h" 
+#include "ogs-app.h"
+#include <time.h>
+#include <arpa/inet.h>
 
 
 
-// //akanksha
-// =================== ADD THIS NEW FUNCTION ===================
-// This is our new, AMF-specific handler for SBI client responses.
 /* =====================================================================
  * DEFENSE CONFIGURATION
  * =====================================================================
- * Set ORACLE_DEFENSE_ENABLED to control which stage is active:
+ *  ORACLE_DEFENSE_ENABLED 1 — Oracle patent (WO 2023/038756 A1)
+ *    Validates OCI S-NSSAI against NRF profile.  Bypassed when the
+ *    rogue SMF poisons its NRF profile with the victim S-NSSAI.
  *
- *  0 → No defense: raw cross-slice attack observable (Stage 0)
- *  1 → Oracle patent baseline (WO 2023/038756 A1):
- *        Validates OCI S-NSSAI against the sender's NRF-registered
- *        smfInfo profile.  Blocks the attack when SMF-B's profile
- *        only lists sd=000002.
- *        GAP: if the rogue SMF adds sd=000001 to its NRF profile
- *        (smf_B.yaml info.s_nssai), this check passes → bypass.
+ *  TOKEN_DEFENSE_ENABLED 1 — Stage 3 NRF-backed HMAC scope token
+ *    NRF issues token only after NSSF policy check; token binds NF-ID
+ *    to authorised S-NSSAIs.  Even a poisoned NRF profile cannot
+ *    produce a valid token for an unauthorised slice.
  */
 #define ORACLE_DEFENSE_ENABLED 1
+#define TOKEN_DEFENSE_ENABLED  1
+
+/* Shared HMAC key — known to NRF (issuer), AMF, SCP.  NOT known to SMF. */
+#define AMF_SCOPE_TOKEN_SECRET  "OCI_NRF_SCOPE_SECRET_KEY_2024"
+#define AMF_SHA256_DIGEST_SIZE  32
+
+/* Verify a scope token and check it covers the OCI-claimed S-NSSAI.
+ * Returns  0  on success (HMAC valid, not expired, scope matches).
+ * Returns -1  on any failure (sets *reason to a static string). */
+static int amf_verify_scope_token(
+        const char *token,
+        const char *nf_instance_id,
+        uint8_t oci_sst, uint32_t oci_sd,
+        const char *oci_dnn,
+        const char **reason)
+{
+    char buf[600];
+    char payload[512];
+    char mac_hex[AMF_SHA256_DIGEST_SIZE * 2 + 1];
+    uint8_t mac[AMF_SHA256_DIGEST_SIZE];
+    char *saveptr = NULL;
+    char *p_nfid, *p_sst, *p_sd, *p_dnn, *p_expiry, *p_hmac;
+    long expiry;
+    unsigned int tok_sst = 0, tok_sd = 0;
+    int k;
+
+    (void)nf_instance_id;   /* unused in verify; present for logging callers */
+    (void)oci_dnn;
+
+    if (!token || !*token) { *reason = "no token"; return -1; }
+
+    /* Parse: nf_id|sst|sd_hex|dnn|expiry|hmac_hex */
+    strncpy(buf, token, sizeof(buf) - 1);
+    buf[sizeof(buf) - 1] = '\0';
+
+    p_nfid   = strtok_r(buf,  "|", &saveptr);
+    p_sst    = strtok_r(NULL, "|", &saveptr);
+    p_sd     = strtok_r(NULL, "|", &saveptr);
+    p_dnn    = strtok_r(NULL, "|", &saveptr);
+    p_expiry = strtok_r(NULL, "|", &saveptr);
+    p_hmac   = strtok_r(NULL, "|", &saveptr);
+
+    if (!p_nfid || !p_sst || !p_sd || !p_dnn || !p_expiry || !p_hmac) {
+        *reason = "malformed token"; return -1;
+    }
+
+    /* Expiry check */
+    expiry = strtol(p_expiry, NULL, 10);
+    if (time(NULL) > expiry) { *reason = "token expired"; return -1; }
+
+    /* Re-compute HMAC over payload (everything before the last '|') */
+    snprintf(payload, sizeof(payload),
+             "%s|%s|%s|%s|%s", p_nfid, p_sst, p_sd, p_dnn, p_expiry);
+
+    ogs_hmac_sha256(
+        (const uint8_t *)AMF_SCOPE_TOKEN_SECRET,
+        (uint32_t)strlen(AMF_SCOPE_TOKEN_SECRET),
+        (const uint8_t *)payload, (uint32_t)strlen(payload),
+        mac, AMF_SHA256_DIGEST_SIZE);
+
+    for (k = 0; k < AMF_SHA256_DIGEST_SIZE; k++)
+        snprintf(mac_hex + k * 2, 3, "%02x", mac[k]);
+
+    if (strcmp(mac_hex, p_hmac) != 0) {
+        *reason = "HMAC mismatch"; return -1;
+    }
+
+    /* Scope check: token sst/sd vs OCI claimed sst/sd */
+    sscanf(p_sst, "%u", &tok_sst);
+    sscanf(p_sd,  "%x", &tok_sd);
+    if ((uint8_t)tok_sst != oci_sst || (uint32_t)tok_sd != oci_sd) {
+        *reason = "scope mismatch (token covers different S-NSSAI)";
+        return -1;
+    }
+
+    *reason = "OK";
+    return 0;
+}
 
 int amf_sbi_client_handler(
         int status, ogs_sbi_response_t *response, void *data)
@@ -115,6 +191,54 @@ int amf_sbi_client_handler(
                              response->nf_instance_id);
                 }
 #endif /* ORACLE_DEFENSE_ENABLED */
+
+#if TOKEN_DEFENSE_ENABLED
+                /* ----------------------------------------------------------
+                 * Stage 3 Token Defense
+                 * Verify the NRF-issued HMAC scope token carried in the OCI.
+                 * The token was issued by the NRF only after the NSSF policy
+                 * check confirmed the SMF is authorised for the claimed slice.
+                 * Even if the SMF poisoned its NRF profile, the NRF will not
+                 * issue a token for an unauthorised slice → attack blocked.
+                 * Latency of HMAC-verify is logged in µs for paper metrics.
+                 * ---------------------------------------------------------- */
+                {
+                    struct timespec tv0, tv1;
+                    const char *reason = NULL;
+                    int vr;
+                    long ns;
+
+                    clock_gettime(CLOCK_MONOTONIC, &tv0);
+                    vr = amf_verify_scope_token(
+                            response->oci_scope_token,
+                            response->nf_instance_id,
+                            response->oci_sst, response->oci_sd,
+                            response->oci_dnn,
+                            &reason);
+                    clock_gettime(CLOCK_MONOTONIC, &tv1);
+                    ns = (tv1.tv_sec - tv0.tv_sec) * 1000000000L +
+                         (tv1.tv_nsec - tv0.tv_nsec);
+
+                    if (vr != 0) {
+                        ogs_warn("[Token-AMF] *** OCI BLOCKED *** "
+                                 "scope token invalid: %s "
+                                 "| S-NSSAI %u:%06x NF [%.36s] "
+                                 "| verify latency: %ld ns (%.2f µs)",
+                                 reason,
+                                 response->oci_sst, response->oci_sd,
+                                 response->nf_instance_id,
+                                 ns, (double)ns / 1000.0);
+                        goto amf_skip_oci;
+                    }
+
+                    ogs_warn("[Token-AMF] Scope token VALID "
+                             "| S-NSSAI %u:%06x NF [%.36s] "
+                             "| verify latency: %ld ns (%.2f µs)",
+                             response->oci_sst, response->oci_sd,
+                             response->nf_instance_id,
+                             ns, (double)ns / 1000.0);
+                }
+#endif /* TOKEN_DEFENSE_ENABLED */
 
                 ogs_warn("[AMF-OCI] Cross-slice overload STORED: "
                          "key=[%s] metric=%d%% from NF=[%.36s]",

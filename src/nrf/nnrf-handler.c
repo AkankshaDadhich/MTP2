@@ -19,6 +19,68 @@
 
 #include "nnrf-handler.h"
 #include "sbi-path.h"
+#include <time.h>
+#include <arpa/inet.h>
+
+/* -----------------------------------------------------------------------
+ * Stage 3 Token Defense
+ *
+ * NRF_SCOPE_TOKEN_SECRET  — shared between NRF (issuer), AMF, and SCP
+ *   (verifiers). SMF only stores and forwards the opaque token; it never
+ *   knows the key and therefore cannot forge one.
+ *
+ * NSSF policy table — operator configuration mapping SMF IPv4 address
+ *   to the S-NSSAIs it is authorised to serve.  In a real deployment this
+ *   would be fetched from the NSSF over Nnssf_NSSelection; here we
+ *   simulate it with a static C table so the Open5GS prototype compiles
+ *   without an NSSF REST call while still measuring realistic latency for
+ *   the table-lookup and HMAC-compute steps.
+ * --------------------------------------------------------------------- */
+#define NRF_SCOPE_TOKEN_SECRET  "OCI_NRF_SCOPE_SECRET_KEY_2024"
+
+static const struct {
+    const char *smf_ipv4;
+    uint8_t     sst;
+    uint32_t    sd;
+    const char *dnn;
+} nssf_policy[] = {
+    { "127.0.0.4",  1, 0x000001, "internet" },   /* SMF-A */
+    { "127.0.0.24", 1, 0x000002, "internet" },   /* SMF-B */
+};
+#define NSSF_POLICY_COUNT \
+    (int)(sizeof(nssf_policy) / sizeof(nssf_policy[0]))
+
+/* Generate a signed scope token for ONE authorised S-NSSAI.
+ * Format: <nf_id>|<sst>|<sd_hex>|<dnn>|<expiry_unix>|<hmac_sha256_hex>
+ * Caller must ogs_free() the returned string. Returns NULL on error. */
+static char *nrf_generate_scope_token(
+        const char *nf_id, uint8_t sst, uint32_t sd, const char *dnn)
+{
+    char payload[512];
+    char token[600];
+    uint8_t mac[OGS_SHA256_DIGEST_SIZE];
+    char mac_hex[OGS_SHA256_DIGEST_SIZE * 2 + 1];
+    time_t expiry;
+    int k;
+
+    expiry = time(NULL) + 3600; /* 1-hour validity */
+    snprintf(payload, sizeof(payload),
+             "%s|%u|%06x|%s|%ld",
+             nf_id, (unsigned)sst, (unsigned)sd,
+             dnn ? dnn : "internet", (long)expiry);
+
+    ogs_hmac_sha256(
+        (const uint8_t *)NRF_SCOPE_TOKEN_SECRET,
+        (uint32_t)strlen(NRF_SCOPE_TOKEN_SECRET),
+        (const uint8_t *)payload, (uint32_t)strlen(payload),
+        mac, OGS_SHA256_DIGEST_SIZE);
+
+    for (k = 0; k < OGS_SHA256_DIGEST_SIZE; k++)
+        snprintf(mac_hex + k * 2, 3, "%02x", mac[k]);
+
+    snprintf(token, sizeof(token), "%s|%s", payload, mac_hex);
+    return ogs_strdup(token);
+}
 
 static int discover_handler(
         int status, ogs_sbi_response_t *response, void *data);
@@ -39,6 +101,7 @@ bool nrf_nnrf_handle_nf_register(ogs_sbi_nf_instance_t *nf_instance,
 {
     int status;
     ogs_sbi_response_t *response = NULL;
+    char *nrf_scope_token = NULL;
 
     OpenAPI_nf_profile_t *NFProfile = NULL;
 
@@ -122,6 +185,83 @@ bool nrf_nnrf_handle_nf_register(ogs_sbi_nf_instance_t *nf_instance,
     }
 
     ogs_nnrf_nfm_handle_nf_profile(nf_instance, NFProfile);
+
+    /* ------------------------------------------------------------------
+     * Stage 3 — NSSF-backed scope token issuance
+     *
+     * For SMF registrations, consult the simulated NSSF policy table.
+     * Only issue a scope token for S-NSSAIs the SMF is *authorised* to
+     * serve according to operator policy.  If the SMF injected a foreign
+     * S-NSSAI into its NRF profile (NRF-poisoning bypass), the policy
+     * check rejects it and no token is issued for that slice.
+     * Latency of this step is logged (µs) for paper metrics.
+     * ------------------------------------------------------------------ */
+    if (nf_instance->nf_type == OpenAPI_nf_type_SMF &&
+            nf_instance->id && nf_instance->num_of_ipv4 > 0) {
+        /* All declarations at block top (C89) */
+        struct timespec ts0, ts1;
+        char smf_ip[INET_ADDRSTRLEN];
+        ogs_sbi_nf_info_t *nf_info = NULL;
+        long ns;
+
+        memset(smf_ip, 0, sizeof(smf_ip));
+        clock_gettime(CLOCK_MONOTONIC, &ts0);
+        inet_ntop(AF_INET,
+                  &nf_instance->ipv4[0]->sin.sin_addr,
+                  smf_ip, sizeof(smf_ip));
+
+        ogs_list_for_each(&nf_instance->nf_info_list, nf_info) {
+            ogs_sbi_smf_info_t *smf_info = NULL;
+            int si, pi;
+            bool authorised;
+            uint8_t  c_sst;
+            uint32_t c_sd;
+            const char *c_dnn;
+
+            if (nf_info->nf_type != OpenAPI_nf_type_SMF) continue;
+            smf_info = &nf_info->smf;
+            for (si = 0; si < smf_info->num_of_slice; si++) {
+                c_sst = smf_info->slice[si].s_nssai.sst;
+                c_sd  = smf_info->slice[si].s_nssai.sd.v;
+                c_dnn = NULL;
+                if (smf_info->slice[si].num_of_dnn > 0)
+                    c_dnn = smf_info->slice[si].dnn[0];
+                if (!c_dnn) c_dnn = "internet";
+
+                authorised = false;
+                for (pi = 0; pi < NSSF_POLICY_COUNT; pi++) {
+                    if (strcmp(nssf_policy[pi].smf_ipv4, smf_ip) == 0 &&
+                            nssf_policy[pi].sst == c_sst &&
+                            nssf_policy[pi].sd  == c_sd) {
+                        authorised = true;
+                        break;
+                    }
+                }
+
+                if (authorised) {
+                    ogs_warn("[NSSF-NRF] AUTHORISED: SMF %s claims "
+                             "S-NSSAI %u:%06x — issuing scope token",
+                             smf_ip, (unsigned)c_sst, (unsigned)c_sd);
+                    if (nrf_scope_token) ogs_free(nrf_scope_token);
+                    nrf_scope_token = nrf_generate_scope_token(
+                            nf_instance->id, c_sst, c_sd, c_dnn);
+                } else {
+                    ogs_warn("[NSSF-NRF] DENIED: SMF %s claimed "
+                             "S-NSSAI %u:%06x — NOT in operator policy "
+                             "(NRF-poisoning detected, no token issued)",
+                             smf_ip, (unsigned)c_sst, (unsigned)c_sd);
+                }
+            }
+        }
+
+        clock_gettime(CLOCK_MONOTONIC, &ts1);
+        ns = (ts1.tv_sec - ts0.tv_sec) * 1000000000L +
+             (ts1.tv_nsec - ts0.tv_nsec);
+        ogs_warn("[NSSF-NRF] Policy-check+token latency: %ld ns (%.2f µs) "
+                 "token=%s",
+                 ns, (double)ns / 1000.0,
+                 nrf_scope_token ? nrf_scope_token : "none");
+    }
 
     ogs_sbi_client_associate(nf_instance);
 
@@ -239,6 +379,17 @@ bool nrf_nnrf_handle_nf_register(ogs_sbi_nf_instance_t *nf_instance,
     }
 
     ogs_assert(response);
+
+    /* Attach the NRF-issued scope token so the registering SMF can store
+     * and later forward it in OCI headers for AMF/SCP verification. */
+    if (nrf_scope_token) {
+        ogs_sbi_header_set(response->http.headers,
+                           "Nrf-Scope-Token", nrf_scope_token);
+        ogs_warn("[NSSF-NRF] Nrf-Scope-Token attached to registration "
+                 "response for NF [%.36s]", nf_instance->id);
+        ogs_free(nrf_scope_token);
+    }
+
     ogs_assert(true == ogs_sbi_server_send_response(stream, response));
 
     return true;
