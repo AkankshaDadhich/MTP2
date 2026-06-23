@@ -1,0 +1,1406 @@
+\documentclass[12pt,a4paper,openany]{report}
+
+\usepackage[top=1in,bottom=1in,left=1.25in,right=1in]{geometry}
+\usepackage{setspace}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{fancyhdr}
+\usepackage{parskip}
+\usepackage{cite}
+\usepackage{url}
+\usepackage{microtype}
+\usepackage{enumitem}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{multirow}
+\usepackage{longtable}
+\usepackage{emptypage}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!70!black,
+    citecolor=black,
+    urlcolor=blue
+}
+
+\definecolor{codebg}{RGB}{248,248,248}
+\definecolor{codekw}{RGB}{0,0,180}
+\definecolor{codecmt}{RGB}{100,100,100}
+\definecolor{codestr}{RGB}{160,30,30}
+\definecolor{codenum}{RGB}{40,100,40}
+
+\lstdefinestyle{cstyle}{
+    language=C,
+    basicstyle=\ttfamily\footnotesize,
+    breaklines=true,
+    frame=single,
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    keywordstyle=\color{codekw}\bfseries,
+    commentstyle=\color{codecmt}\itshape,
+    stringstyle=\color{codestr},
+    backgroundcolor=\color{codebg},
+    xleftmargin=2em,
+    framexleftmargin=2em,
+    showstringspaces=false,
+    tabsize=4
+}
+
+\lstdefinestyle{yamlstyle}{
+    basicstyle=\ttfamily\footnotesize,
+    breaklines=true,
+    frame=single,
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    keywordstyle=\color{codekw},
+    commentstyle=\color{codecmt}\itshape,
+    backgroundcolor=\color{codebg},
+    xleftmargin=2em,
+    framexleftmargin=2em,
+    showstringspaces=false
+}
+
+\lstdefinestyle{httpstyle}{
+    basicstyle=\ttfamily\footnotesize,
+    breaklines=true,
+    frame=single,
+    backgroundcolor=\color{codebg},
+    xleftmargin=1em,
+    framexleftmargin=1em
+}
+
+\onehalfspacing
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\nouppercase{\leftmark}}
+\fancyhead[R]{\small IIT Bombay -- MTP Report}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\fancypagestyle{plain}{\fancyhf{}\fancyfoot[C]{\thepage}\renewcommand{\headrulewidth}{0pt}}
+
+% ─────────────────────────────────────────────────────────────────────────────
+\begin{document}
+
+% ── TITLE PAGE ───────────────────────────────────────────────────────────────
+\begin{titlepage}
+\centering
+\vspace*{1cm}
+
+{\LARGE \textbf{Cross-Slice OCI Poisoning in 5G Core Networks:}}\\[0.4em]
+{\Large \textbf{Demonstrating the Attack and Building a Cryptographic Defense}}\\[2.5em]
+
+\rule{0.8\textwidth}{0.4pt}\\[2em]
+
+{\large A Report submitted in partial fulfillment of the requirements\\[0.3em]
+for the degree of\\[0.5em]
+\textbf{Master of Technology}\\[0.3em]
+in Computer Science and Engineering}\\[2.5em]
+
+\textit{Submitted by}\\[0.6em]
+{\Large \textbf{Akanksha Dadhich}}\\[0.3em]
+{\normalsize Roll No.: 23M0830}\\[2em]
+
+\rule{0.4\textwidth}{0.2pt}\\[2em]
+
+\textit{Under the guidance of}\\[0.5em]
+{\large \textbf{Prof. Virendra Singh}}\\[0.2em]
+{\normalsize Department of Computer Science and Engineering}\\[0.1em]
+{\normalsize Indian Institute of Technology Bombay}\\[1.2em]
+
+\textit{Co-guided by}\\[0.5em]
+{\large \textbf{Dr. Sarath Babu}}\\[0.2em]
+{\normalsize ISRDC Lab, CSE, IIT Bombay}\\[2.5em]
+
+\rule{0.8\textwidth}{0.4pt}\\[1.5em]
+
+{\large \textbf{Department of Computer Science and Engineering}\\[0.3em]
+Indian Institute of Technology Bombay\\[0.3em]
+Mumbai -- 400 076}\\[0.5em]
+{\large 2024--25}
+
+\end{titlepage}
+
+% ── CERTIFICATE ──────────────────────────────────────────────────────────────
+\chapter*{Certificate}
+\addcontentsline{toc}{chapter}{Certificate}
+\thispagestyle{plain}
+
+This is to certify that the thesis titled \textbf{``Cross-Slice OCI Poisoning in 5G Core Networks: Demonstrating the Attack and Building a Cryptographic Defense''} submitted by \textbf{Akanksha Dadhich} (Roll No.: 23M0830) to the Department of Computer Science and Engineering, Indian Institute of Technology Bombay, is a record of bonafide work carried out under my supervision, in partial fulfillment of the requirements for the degree of Master of Technology.
+
+\vspace{3cm}
+
+\noindent
+\begin{minipage}[t]{0.45\textwidth}
+\textbf{Prof. Virendra Singh}\\
+Guide\\
+Department of CSE\\
+IIT Bombay
+\end{minipage}
+\hfill
+\begin{minipage}[t]{0.45\textwidth}
+\textbf{Dr. Sarath Babu}\\
+Co-Guide\\
+ISRDC Lab, CSE\\
+IIT Bombay
+\end{minipage}
+
+% ── ABSTRACT ─────────────────────────────────────────────────────────────────
+\chapter*{Abstract}
+\addcontentsline{toc}{chapter}{Abstract}
+
+When 5G replaced the older Diameter-based core with HTTP/2 and REST APIs, it inherited a trust assumption that made sense in the old world but needs rethinking in the new one: if a network function is registered and reachable, its responses are treated as authoritative. This works fine for most things. But for the Overload Control Information (OCI) mechanism --- the HTTP response header that lets an SMF tell the AMF to throttle traffic for a particular slice --- it creates a gap. The specification defines the format and what the receiver should do with it, but says nothing about how the receiver should check whether the sender is actually allowed to issue OCI for that slice.
+
+This report is about exploring and closing that gap. Using a real Open5GS testbed with two slices and UERANSIM to simulate UEs, we set up a rogue SMF registered only for slice B and used it to forge an OCI header claiming 100\% overload for slice A. The AMF stored it, and every new PDU session request on slice A was rejected. No software vulnerability was exploited. No special network access was needed. The attack works because the protocol allows it.
+
+We then worked through two stages of defense. The first, based on a WIPO patent proposal (WO 2023/038756 A1), checks the sender's NRF profile before storing OCI. It stops the naive attack but is not hard to bypass --- the rogue SMF can simply re-register with an expanded profile claiming the victim slice. The NRF does not validate capability claims; it stores what it is given. The second defense uses ECDSA signatures: the NRF issues a scope token to each SMF at registration time, signing the NF's identity and authorized slice using operator-configured policy. The AMF verifies this signature before accepting any OCI. A forged or replayed token fails the cryptographic check and the OCI is dropped.
+
+While running these experiments, we ran into a bug: Open5GS never expires OCI throttle state, even though the spec says it should. We traced it, fixed it by adding a \texttt{valid\_until} field and an eviction check, and that change turned out to matter both for the experiments and for the real-world impact of the attack.
+
+Latency measurements over 286 samples show ECDSA verification costs about 1.6\,ms per OCI event. Valid and forged tokens take nearly the same time --- the difference is only 23\,$\mu$s --- so no timing side-channel is exposed. The per-message overhead is 209 extra bytes in the OCI header, doubling it from 201 to 410 bytes.
+
+\vspace{1em}
+\noindent\textbf{Keywords:} 5G core network, service-based architecture, overload control, OCI poisoning, NRF, ECDSA, scope token, denial-of-service, network slicing, Open5GS.
+
+% ── ACKNOWLEDGEMENTS ─────────────────────────────────────────────────────────
+\chapter*{Acknowledgements}
+\addcontentsline{toc}{chapter}{Acknowledgements}
+
+I am grateful to Prof. Virendra Singh for guiding this project through both MTP stages, and for pointing out, at a critical moment, that the oracle defense was the right starting point even if it was going to be insufficient. That turned out to be exactly right, and knowing to look for the bypass rather than stopping at the first working defense made the second stage much more interesting.
+
+Dr. Sarath Babu provided sharp feedback throughout, especially on the evaluation methodology. Several details of the measurement setup and the presentation of the timing side-channel analysis improved significantly because of his questions.
+
+The Open5GS and UERANSIM communities deserve a mention. Running a complete 5G core on a single laptop, observing actual HTTP/2 message exchanges, and reading protocol behavior directly from the source code --- none of that would have been possible with a simulation-only approach. The fact that both projects are open, well-maintained, and actually reflect the specification meant I was looking at the real protocol, not an abstraction of it.
+
+\tableofcontents
+\listoffigures
+\listoftables
+
+% ═══════════════════════════════════════════════════════════════════════
+\chapter{Introduction}
+\label{ch:intro}
+% ═══════════════════════════════════════════════════════════════════════
+
+\section{The Shift to Service-Based Architecture}
+
+One of the bigger architectural decisions in 5G was to move the core network to something that looks a lot like a modern microservice deployment. Instead of dedicated links between network functions using Diameter or GTP-C, every function in the 5G core exposes an HTTP/2 REST API. Functions find each other through a central registry called the NRF, and they talk directly over these APIs. The spec that defines all of this is 3GPP TS 23.501 \cite{3gpp23501}.
+
+The motivation was reasonable. HTTP/2 is well-supported and easy to test. REST APIs are straightforward to version. And a microservice-style architecture means individual functions can scale and be updated without tight coupling to everything else.
+
+But there is a side effect that deserves attention. Microservice clusters carry an implicit trust assumption: anything inside the cluster with a valid identity can call almost anything else. The boundary is assumed to protect you from outside attackers; inside the boundary, you trust what you see. This assumption tends to hold until it does not --- until one component inside the cluster is compromised, or is a tenant in a multi-tenant deployment, or just behaves differently from what was expected.
+
+\section{Overload Control and Why It Has No Authentication}
+
+The specific feature this report focuses on is Overload Control Information (OCI). The concept is simple: if the SMF is under heavy load, it should be able to tell the AMF to back off --- reduce the rate of new session requests until things stabilize. The AMF stores this signal and starts throttling rather than forwarding more sessions to an overwhelmed SMF.
+
+OCI is carried in an HTTP response header called \texttt{3gpp-Sbi-Oci}, defined in 3GPP TS 29.500 \cite{3gpp29500}. The header includes the overload percentage, a validity window, the slice the OCI applies to, and the sender's UUID.
+
+What is not in the header, and what the spec does not require, is any mechanism for the AMF to check whether the sender is actually allowed to issue OCI for the slice they are claiming. The implicit assumption is: if an NF is registered, it is trusted, and if it says a slice is overloaded, the AMF should accept that.
+
+This is the gap we work on.
+
+\section{Why This Is a Problem Worth Studying}
+
+A reasonable question: if the attacker already has a registered NF inside the 5G core, are they not already inside the fence anyway?
+
+There are a few reasons this still matters.
+
+Multi-tenant 5G is increasingly common. Mobile virtual network operators and enterprise slice tenants may run their own NFs in shared infrastructure. A tenant with a legitimate NF for slice B should not be able to disrupt slice A, even if both slices share the same AMF and NRF. Slice isolation is a core guarantee of the architecture, and OCI poisoning breaks it without needing to exploit any software bug.
+
+A compromised NF is also a realistic scenario. An attacker who gains code execution inside an SMF --- even one that is legitimately authorized only for a single slice --- should not be able to cause denial-of-service on a different slice. Limiting the blast radius of a single compromised component is a basic defense-in-depth goal.
+
+And from a practical standpoint, the attack is cheap. The rogue NF does not need to intercept traffic, does not need root access anywhere else, and does not need to find or exploit any vulnerability. It just needs to include a certain HTTP header in a response. That makes it hard to detect and easy to repeat.
+
+\section{What This Report Covers}
+
+This report describes the full arc of the MTP project, from identifying the problem to building and evaluating a defense.
+
+\textbf{MTP-1} was about understanding the 5G architecture, identifying the OCI vulnerability in the spec and in Open5GS, setting up a two-slice testbed, and demonstrating the attack end-to-end. By the end of MTP-1, we had a working attack: a rogue SMF-B sending a forged OCI header, the AMF storing it, and all new PDU sessions on the victim slice rejected.
+
+\textbf{MTP-2} was about the defense. We started with the oracle approach --- checking NRF profiles before accepting OCI --- implemented it, showed it fails against profile poisoning, and then built the full cryptographic solution. Along the way, we found and fixed an expiry bug in Open5GS, and ran measurements to characterize the overhead.
+
+The structure of the report:
+\begin{itemize}
+    \item Chapter~\ref{ch:background}: 5G architecture background, slicing, OCI, and related work.
+    \item Chapter~\ref{ch:attack}: The attack --- how it works, how we set it up, what we observed.
+    \item Chapter~\ref{ch:oracle}: The oracle defense, why it works against the naive attack, and how it gets bypassed.
+    \item Chapter~\ref{ch:ecdsa}: The ECDSA scope-token defense --- design, implementation on the NRF and AMF sides.
+    \item Chapter~\ref{ch:expiry}: The Open5GS OCI expiry bug we found and fixed.
+    \item Chapter~\ref{ch:eval}: Evaluation --- latency, timing side-channel, bytes overhead.
+    \item Chapter~\ref{ch:impl}: Implementation notes and things that did not work on the first try.
+    \item Chapter~\ref{ch:conclusion}: Conclusions, limitations, and future directions.
+\end{itemize}
+
+\section{Contributions}
+
+The concrete things this work produced:
+
+\begin{enumerate}
+    \item A working end-to-end demonstration of cross-slice OCI poisoning on a real 5G core (Open5GS), including the full attack code in \texttt{src/smf/sbi-path.c}.
+    \item Implementation of the oracle defense from WO~2023/038756~A1 \cite{wipo2023} in Open5GS's AMF, and a working bypass via NRF profile poisoning.
+    \item Design and full implementation of an ECDSA scope-token mechanism: NRF key generation, operator policy configuration, token issuance at registration, and a 9-step token verification function in the AMF.
+    \item Discovery and fix of a real bug in Open5GS where OCI throttle state never expired.
+    \item Latency and overhead measurements over 286 samples, including a timing side-channel analysis.
+\end{enumerate}
+
+% ═══════════════════════════════════════════════════════════════════════
+\chapter{Background}
+\label{ch:background}
+% ═══════════════════════════════════════════════════════════════════════
+
+\section{The 5G Core Network and Its Functions}
+
+The 5G core (5GC) is built around a set of network functions (NFs), each handling a specific part of the system. They communicate over HTTP/2 using JSON. The full architecture is described in 3GPP TS 23.501 \cite{3gpp23501}. For this work, the relevant ones are:
+
+\begin{description}[leftmargin=6em, style=nextline]
+    \item[NRF] \textit{Network Repository Function.} The central registry. Every NF registers here at startup and advertises its capabilities. Other NFs discover peers through NRF queries. The NRF also issues OAuth 2.0 access tokens that authorize NF-to-NF API calls.
+
+    \item[AMF] \textit{Access and Mobility Management Function.} The primary contact point for UEs. Handles UE registration, authentication, handover decisions, and PDU session establishment. When a UE wants a data connection, the AMF selects an appropriate SMF and forwards the session request.
+
+    \item[SMF] \textit{Session Management Function.} Manages PDU sessions --- the data plane connections for UEs. Controls the UPF via PFCP. The SMF registers with the NRF advertising which slices and data networks (DNNs) it serves.
+
+    \item[UPF] \textit{User Plane Function.} Forwards actual user data. Controlled by the SMF via PFCP.
+
+    \item[UDM/AUSF] Handle subscriber data and authentication credential verification. Not directly relevant to OCI but part of the registration flow.
+
+    \item[NSSF] \textit{Network Slice Selection Function.} Assists with slice selection during UE registration. Not directly involved in OCI, but the idea of operator-maintained slice selection policy inspired our \texttt{nssf\_policy} design.
+\end{description}
+
+Figure~\ref{fig:5gc_arch} sketches the control plane interactions. When a UE wants a PDU session, the sequence is roughly: UE $\to$ gNB $\to$ AMF $\xrightarrow{\texttt{Nsmf\_PDUSession\_CreateSMContext}}$ SMF. The SMF responds with 201 Created and sets up the data path through the UPF.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.82\textwidth]{fig2_cdf_timeline.png}
+\caption{Simplified 5G core control-plane interaction for PDU session establishment. The AMF selects the SMF based on S-NSSAI using NRF discovery results.}
+\label{fig:5gc_arch}
+\end{figure}
+
+\section{Network Slicing}
+
+Network slicing is one of the headline features of 5G. A single physical network can host multiple logical networks --- one for high-bandwidth mobile broadband, one for low-latency industrial automation, and so on. Each logical network is a \textit{slice}.
+
+A slice is identified by an \textbf{S-NSSAI} (Single Network Slice Selection Assistance Information), which has two parts:
+
+\begin{itemize}
+    \item \textbf{SST (Slice/Service Type):} A one-byte value. Standard values are 1 (eMBB), 2 (URLLC), 3 (MIoT). Values 128--255 are reserved for operator-specific types.
+    \item \textbf{SD (Slice Differentiator):} A 3-byte hex value that distinguishes multiple slices of the same SST. For example, two eMBB slices: \texttt{sst=1, sd=000001} for regular consumers and \texttt{sst=1, sd=000002} for enterprise customers.
+\end{itemize}
+
+The property we care about is \textit{slice isolation}: what happens in one slice should not affect another. A PDU session on \texttt{sd=000001} should be completely unaffected by anything happening in \texttt{sd=000002}. The OCI poisoning attack breaks this property.
+
+\subsection{How the AMF Selects an SMF}
+
+When a UE requests a PDU session, the AMF needs an SMF that handles the requested S-NSSAI and DNN. It queries the NRF for SMF profiles matching those parameters. Each SMF, at registration time, submits a \texttt{smfInfo} block listing its \texttt{sNssaiSmfInfoList} --- the set of (S-NSSAI, DNN) pairs it handles.
+
+The AMF caches these profiles locally. When it needs an SMF for slice A, it looks through cached profiles and picks one that includes slice A. This selection happens before any OCI throttle check.
+
+\section{Overload Control Information (OCI)}
+
+\subsection{What OCI Is For}
+
+HTTP/2 has built-in flow control, but it operates at the connection level and is not slice-aware. 5G added an application-level signal specifically for the case where a network function is overloaded and wants to tell its callers to reduce traffic on a specific slice.
+
+The signal is the \texttt{3gpp-Sbi-Oci} HTTP response header, defined in TS 29.500 Section 5.2.3.2.9 \cite{3gpp29500}. A network function includes this header in any HTTP response when it wants to signal overload.
+
+\subsection{OCI Header Format}
+
+The header uses a semicolon-separated parameter format:
+
+\begin{lstlisting}[style=httpstyle]
+3gpp-Sbi-Oci: max-rr=80;ovalidity=30;
+    s-nssai={"sst":1,"sd":"000001"};
+    nf-instance-id=a1b2c3d4-0001-0002-0003-000400000001
+\end{lstlisting}
+
+The parameters are:
+\begin{itemize}
+    \item \texttt{max-rr}: Overload Reduction Metric, 0--100\%. How much the caller should reduce new requests to the indicated NF/slice.
+    \item \texttt{ovalidity}: Period-of-Validity in seconds. How long this OCI is valid.
+    \item \texttt{s-nssai}: The slice this OCI applies to.
+    \item \texttt{nf-instance-id}: UUID of the sending NF.
+\end{itemize}
+
+When \texttt{max-rr=100}, the AMF treats the slice as fully overloaded and rejects all new PDU session requests with HTTP 503.
+
+\subsection{How the AMF Handles OCI}
+
+In Open5GS, the AMF parses the \texttt{3gpp-Sbi-Oci} header in \texttt{src/amf/sbi-path.c}. It builds a key from the S-NSSAI and DNN (\texttt{sst:sd:dnn}), creates an \texttt{amf\_overload\_info\_t} struct with the reduction metric, and stores it in a hash table (\texttt{amf\_self()->oci\_hash}).
+
+Later, when the AMF processes a PDU session request from a UE, it looks up this hash table by the S-NSSAI+DNN key. If there is an entry with a non-zero reduction metric, it applies throttling. At 100\%, the request is rejected outright.
+
+The key detail: this lookup happens before the AMF even contacts the SMF for that slice. So the actual SMF is never reached. The AMF itself is doing the rejecting, based on stored throttle state that could have been written by a completely different NF.
+
+\subsection{What the Spec Does and Does Not Say}
+
+TS 29.500 specifies what fields OCI must contain and how the receiver must act. It does not specify:
+\begin{itemize}
+    \item Any check on whether the sending NF is authorized to send OCI for the indicated S-NSSAI.
+    \item Any verification that the \texttt{nf-instance-id} in the OCI belongs to an NF that actually serves that slice.
+    \item Any cryptographic protection of the OCI content.
+\end{itemize}
+
+Implementations are expected to trust the OCI header if it arrives over a TLS-authenticated channel from a registered NF. TLS authenticates the channel; nothing authenticates the content.
+
+\section{Security in 5G SBA}
+
+\subsection{Access Tokens}
+
+3GPP TS 33.501 requires that NF-to-NF API calls use OAuth 2.0 access tokens issued by the NRF. When an SMF wants to call the AMF's \texttt{Namf\_Communication} API, it first gets a token from the NRF with the appropriate scope, then includes it in the \texttt{Authorization} header.
+
+This protects the \textit{request side} of NF communication. But OCI is on the \textit{response side}. The access token model has no concept of ``what headers is this NF allowed to include in its response.''
+
+\subsection{TLS Between NFs}
+
+Open5GS supports mutual TLS between NFs. This means the HTTP channel is encrypted and both sides verify certificates. But TLS only authenticates the channel endpoint --- ``this response came from the SMF at this address'' --- not ``this SMF is authorized to claim overload for this particular slice.''
+
+\section{Related Work}
+
+Holtmanns et al. \cite{nrfsec} studied security threats to the NRF, identifying scenarios where rogue NFs register false profiles to hijack traffic. Their focus was the request side (rogue NF receiving calls it should not), whereas our attack is on the response side (rogue NF inserting control signals it should not).
+
+Tiwari and Franklin \cite{tiwari2025} demonstrated unauthorized slice access via shared NF vulnerabilities, showing that slice isolation can break even with proper access token enforcement if NF selection logic is not slice-aware. Our attack is different: we do not touch NF selection but rather poison the overload control signal.
+
+The survey by De Alwis et al. \cite{slicesurvey} covers slice security broadly, including isolation failures, resource exhaustion, and signaling attacks. Cross-slice OCI poisoning fits the signaling attack category but was not specifically analyzed there.
+
+WIPO patent WO 2023/038756 A1 \cite{wipo2023} is the closest prior work to our Stage 1 defense. It proposes checking the sender's NRF profile before accepting OCI --- exactly what we implement as the oracle defense. We implemented it, found the bypass, and built the cryptographic solution on top.
+
+For LTE, Bassil et al. \cite{lteoc} showed that Diameter-based overload control is similarly vulnerable to signaling attacks. The OCI problem in 5G is, in some sense, the HTTP/2 analogue of the same issue.
+
+% ═══════════════════════════════════════════════════════════════════════
+\chapter{The OCI Poisoning Attack}
+\label{ch:attack}
+% ═══════════════════════════════════════════════════════════════════════
+
+\section{Threat Model}
+
+The attacker controls one NF that is legitimately registered with the NRF. This NF is authorized for slice B. The goal is denial-of-service on slice A. The attacker does not need any special network position, does not intercept traffic between other NFs, and does not exploit any memory safety bug or software vulnerability.
+
+The only thing the attacker does is include a crafted OCI header in an HTTP response. When the AMF sends a legitimate request to the attacker's NF (e.g., a PDU session request for slice B), the response carries an OCI claiming 100\% overload for slice A.
+
+This scenario is realistic in several ways:
+\begin{itemize}
+    \item Multi-tenant deployments where one tenant's NF can be used to disrupt another tenant's slice.
+    \item An NF that has been compromised by malware but whose NRF registration is still active.
+    \item An operator deploying a third-party NF that includes unexpected behavior.
+\end{itemize}
+
+\section{Testbed Setup}
+
+\subsection{Software Versions}
+
+We used Open5GS version 2.7.6 \cite{open5gs} for the 5G core and UERANSIM version 3.2.7 \cite{ueransim} for simulating UEs and gNBs. Everything ran on a single Ubuntu Linux machine, with components communicating over the loopback interface. This is a realistic setup for studying protocol behavior --- the same HTTP/2 message exchanges happen as they would over a real network; only the delay is different.
+
+\subsection{Two-Slice Configuration}
+
+The testbed has two slices:
+
+\begin{table}[h]
+\centering
+\caption{Slice configuration in the testbed}
+\begin{tabular}{llllll}
+\toprule
+\textbf{Slice} & \textbf{SST} & \textbf{SD} & \textbf{DNN} & \textbf{SMF} & \textbf{Role} \\
+\midrule
+Slice A & 1 & 000001 & internet & SMF-A (127.0.0.4) & Victim (legitimate) \\
+Slice B & 1 & 000002 & internet & SMF-B (127.0.0.24) & Attacker-controlled \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+SMF-A is a stock Open5GS SMF. SMF-B is the attacker: its response code was modified to include a forged OCI claiming overload for slice A.
+
+\subsection{UE Configuration}
+
+We configured multiple UEs in UERANSIM:
+\begin{itemize}
+    \item UE-1 through UE-5 are on Slice A (sd=000001), with valid subscriptions.
+    \item UE-6 is on Slice B (sd=000002), used to trigger the AMF-to-SMF-B interaction.
+\end{itemize}
+
+\section{How the Attack Works}
+
+\subsection{Step-by-Step}
+
+\begin{enumerate}
+    \item \textbf{Normal state:} UE-1 registers and requests a PDU session for sd=000001. The AMF's throttle table has no entry for \texttt{1:000001:internet}. It forwards to SMF-A, which responds 201 Created. Session established.
+
+    \item \textbf{SMF-B registers:} SMF-B starts and registers with the NRF. Its \texttt{smfInfo} claims sd=000002 only. Completely valid registration.
+
+    \item \textbf{Attack trigger:} UE-6 requests a PDU session for sd=000002. The AMF selects SMF-B (the only registered SMF for sd=000002) and sends \texttt{POST /nsmf-pdusession/v1/sm-contexts}.
+
+    \item \textbf{Forged OCI in response:} SMF-B handles the request normally (the PDU session for sd=000002 proceeds), but includes a crafted OCI header in the response:
+    \begin{lstlisting}[style=httpstyle]
+HTTP/2 201 Created
+3gpp-Sbi-Oci: max-rr=100;ovalidity=15;
+    s-nssai={"sst":1,"sd":"000001"};
+    nf-instance-id=<SMF-B UUID>
+    \end{lstlisting}
+    Note: \texttt{sd=000001} is the victim slice, not SMF-B's own.
+
+    \item \textbf{AMF stores the throttle:} The OCI parsing code in \texttt{src/amf/sbi-path.c} extracts the S-NSSAI and stores an \texttt{amf\_overload\_info\_t} with \texttt{reduction\_metric=100} for key \texttt{1:000001:internet}.
+
+    \item \textbf{All new sessions on Slice A rejected:} From this point, any PDU session request on slice A hits the throttle check before the AMF contacts SMF-A. The AMF returns 503 Service Unavailable. UE-1 through UE-5 cannot establish new sessions.
+
+    \item \textbf{SMF-A is unaware:} SMF-A never receives any traffic during the attack. It is not overloaded. The denial-of-service is entirely inside the AMF, driven by a throttle entry that a different NF wrote.
+\end{enumerate}
+
+\subsection{The Forged OCI Code in SMF-B}
+
+We added this to \texttt{src/smf/sbi-path.c} in the SMF-B instance:
+
+\begin{lstlisting}[style=cstyle]
+/* SMF-B: forge an OCI for slice A (sd=000001) */
+char oci_header[512];
+snprintf(oci_header, sizeof(oci_header),
+    "max-rr=100;ovalidity=15;"
+    "s-nssai={\"sst\":1,\"sd\":\"000001\"};"
+    "nf-instance-id=%s",
+    smf_self()->nf_instance_id);
+
+ogs_sbi_header_set(response->http.headers,
+    "3gpp-Sbi-Oci", oci_header);
+\end{lstlisting}
+
+There is nothing special about this. It is the same mechanism an honest SMF would use to report genuine overload --- just pointed at a slice the sender has no authority over.
+
+\section{What We Observed}
+
+With the attack running, the Open5GS AMF logs showed:
+
+\begin{lstlisting}[style=httpstyle]
+[AMF] OCI received: sst=1, sd=000001, max-rr=100, validity=15
+[AMF] Stored throttle for 1:000001:internet (100%)
+...
+[AMF] PDU session request for 1:000001:internet
+[AMF] Throttle active (100%) - rejecting with 503
+[AMF] PDU session request for 1:000001:internet
+[AMF] Throttle active (100%) - rejecting with 503
+\end{lstlisting}
+
+UERANSIM showed the UEs on slice A receiving session rejection responses. New connection attempts failed immediately. And because of the expiry bug described later in Chapter~\ref{ch:expiry}, in unpatched Open5GS the throttle never cleared --- rejections continued indefinitely, well past the 15-second validity window.
+
+Figure~\ref{fig:attack_demo} shows the AMF terminal output during the attack. The forged OCI is parsed and stored without any validation, and subsequent slice A PDU session requests are rejected.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.85\textwidth]{stage1_attack.png}
+\caption{AMF terminal output during the OCI poisoning attack. The rogue SMF-B's forged OCI header is stored, and all subsequent Slice A PDU session requests are rejected with 503.}
+\label{fig:attack_demo}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.85\textwidth]{stage1_rejected_Ss.png}
+\caption{UERANSIM output showing UEs on Slice A being rejected after the forged OCI is stored. New PDU session attempts receive 503 Service Unavailable.}
+\label{fig:attack_rejected}
+\end{figure}
+
+\section{Why No Existing Mechanism Catches This}
+
+At the point the AMF receives SMF-B's response, several security checks have passed:
+
+\begin{itemize}
+    \item \textbf{TLS:} The channel is TLS-protected. The AMF verified SMF-B's certificate. The response genuinely came from SMF-B.
+    \item \textbf{OAuth access token:} SMF-B had a valid NRF-issued token to receive the PDU session creation call. The request was authorized.
+    \item \textbf{NF registration:} SMF-B is a legitimately registered network function.
+\end{itemize}
+
+None of these ask ``is SMF-B authorized to send OCI for sd=000001?'' They only check identity and service invocation authorization. The authentication and authorization model in 5G SBA is designed around service calls (who can invoke what). It has no concept of response-side content authorization (what an NF is allowed to claim in its response headers).
+
+% ═══════════════════════════════════════════════════════════════════════
+\chapter{Stage 1: Oracle Defense and Its Bypass}
+\label{ch:oracle}
+% ═══════════════════════════════════════════════════════════════════════
+
+\section{The Oracle Defense Concept}
+
+After demonstrating the attack, the natural first question is: before the AMF stores OCI, why not check whether the sender is actually registered as serving that slice? The NRF has this information in its NF profiles. Use the NRF as an oracle.
+
+This is the defense proposed in WIPO patent WO 2023/038756 A1 \cite{wipo2023}. In the patent, the check is placed at the SCP (Service Communication Proxy), which acts as a central broker for NF-to-NF communication. Our testbed uses a direct-communication model (no SCP), so we adapted the check to sit in the AMF instead. The principle is the same: before accepting OCI, verify the sender's profile. The defense steps are:
+\begin{enumerate}
+    \item Parse the OCI header; extract the sender's UUID (\texttt{nf-instance-id}) and the claimed S-NSSAI.
+    \item Look up the sender's NF profile in the AMF's local NRF cache.
+    \item Check whether the sender's \texttt{smfInfo.sNssaiSmfInfoList} includes the claimed (sst, sd).
+    \item Store the OCI only if the check passes.
+\end{enumerate}
+
+\section{Implementation in Open5GS}
+
+Open5GS already keeps a local cache of NF profiles. We added the oracle check in \texttt{src/amf/sbi-path.c} around the OCI storage block, using two existing utility functions:
+
+\begin{itemize}
+    \item \texttt{ogs\_sbi\_nf\_instance\_find(uuid)}: Returns the cached NF instance for a given UUID.
+    \item \texttt{ogs\_sbi\_check\_smf\_info\_slice(nf\_instance, sst, sd)}: Returns true if the instance's smfInfo includes the given (sst, sd).
+\end{itemize}
+
+The wrapper:
+
+\begin{lstlisting}[style=cstyle]
+#ifdef ORACLE_DEFENSE_ENABLED
+{
+    ogs_sbi_nf_instance_t *sender_nf =
+        ogs_sbi_nf_instance_find(oci_nf_instance_id);
+
+    if (!sender_nf ||
+        !ogs_sbi_check_smf_info_slice(sender_nf,
+                                      oci_sst, oci_sd)) {
+        ogs_warn("OCI rejected: sender %s not authorized "
+                 "for sst=%d sd=%06x",
+                 oci_nf_instance_id, oci_sst, oci_sd);
+        goto amf_skip_oci;
+    }
+}
+#endif
+\end{lstlisting}
+
+With this in place, the attack from Chapter~\ref{ch:attack} is stopped: SMF-B's profile only includes sd=000002, so the check rejects the OCI for sd=000001.
+
+\section{Demonstrating the Defense Works}
+
+Re-running the attack with the oracle check enabled produced the following in the AMF logs:
+
+\begin{lstlisting}[style=httpstyle]
+[AMF] OCI received: sst=1, sd=000001, max-rr=100
+[AMF] Oracle check: sender UUID=<SMF-B UUID>
+[AMF] Sender profile does not include sst=1, sd=000001
+[AMF] OCI rejected (oracle defense)
+\end{lstlisting}
+
+PDU sessions on Slice A continued normally. The forged OCI was dropped. Figures~\ref{fig:oracle1} and \ref{fig:oracle2} show the AMF output with the oracle defense active.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.85\textwidth]{Oracle_defense.png}
+\caption{Oracle defense active: the AMF rejects the OCI because SMF-B's profile does not include sd=000001.}
+\label{fig:oracle1}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.85\textwidth]{oracle_defense2.png}
+\caption{After the forged OCI is dropped, PDU sessions on Slice A succeed normally. The throttle table remains empty.}
+\label{fig:oracle2}
+\end{figure}
+
+\section{The Bypass: NRF Profile Poisoning}
+
+The oracle defense rests on one assumption: the NRF profile is trustworthy. That assumption does not hold.
+
+The NRF receives profiles from NFs at registration. The NRF's role, as specified, is to store and serve profiles --- not to verify that the capabilities claimed are accurate. An SMF can register claiming it serves any set of (S-NSSAI, DNN) pairs, and the NRF will store that without cross-checking.
+
+The bypass:
+
+\begin{enumerate}
+    \item SMF-B re-registers with the NRF. This time, its \texttt{smfInfo.sNssaiSmfInfoList} includes both sd=000002 and sd=000001.
+    \item The NRF accepts the registration.
+    \item SMF-B waits for the AMF to refresh its NRF cache. The AMF's cached profile for SMF-B now includes sd=000001.
+    \item SMF-B sends the forged OCI for sd=000001 again.
+    \item This time, the oracle check passes: the AMF sees sd=000001 in SMF-B's profile and stores the throttle.
+    \item Slice A is again denied service.
+\end{enumerate}
+
+\subsection{NRF Registration Code for the Bypass}
+
+In SMF-B's registration code (\texttt{src/smf/sbi-path.c}):
+
+\begin{lstlisting}[style=cstyle]
+/* SMF-B bypass: claim both sd=000002 (real) and
+   sd=000001 (victim) in NRF profile */
+smf_nf_instance->smf_info.s_nssai_smf_info_list[0].sst = 1;
+smf_nf_instance->smf_info.s_nssai_smf_info_list[0].sd  = 0x000002;
+
+smf_nf_instance->smf_info.s_nssai_smf_info_list[1].sst = 1;
+smf_nf_instance->smf_info.s_nssai_smf_info_list[1].sd  = 0x000001; /* victim */
+
+smf_nf_instance->smf_info.num_of_s_nssai_smf_info_list = 2;
+\end{lstlisting}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.85\textwidth]{nrf_poisoning.png}
+\caption{NRF profile poisoning bypass: SMF-B re-registers with an expanded \texttt{smfInfo} claiming both slices. The NRF accepts it, and the oracle check now passes for the forged OCI.}
+\label{fig:nrf_poison}
+\end{figure}
+
+\section{What This Tells Us About the Oracle Defense}
+
+The oracle defense correctly identifies the right question --- is the OCI sender authorized for this slice? --- but uses the wrong source of truth. Checking the self-reported NRF profile is easy to implement and catches naive attackers, but it does nothing against an attacker who simply updates their own registration. The check needs to use something the NF cannot modify.
+
+\section{Why Profile Poisoning Is Not Detected}
+
+The NRF has no concept of ``expected profile history.'' When an NF updates its registration, the NRF replaces the old profile with the new one. There is no 3GPP mechanism for the NRF to consult an external authorization policy before accepting a profile update.
+
+In a production network, audit logs might eventually flag an unusual profile change. But detection after the fact does not prevent the attack window. We need a preventive control --- something that stops the forged OCI even if the NRF profile looks valid.
+
+% ═══════════════════════════════════════════════════════════════════════
+\chapter{Stage 2: ECDSA Scope-Token Defense}
+\label{ch:ecdsa}
+% ═══════════════════════════════════════════════════════════════════════
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.85\textwidth]{solution.png}
+\caption{High-level overview of the ECDSA scope-token defense. The NRF generates a signed token at registration time (based on operator policy). The AMF verifies the signature before storing any OCI. A rogue SMF with no valid token cannot poison the throttle table.}
+\label{fig:solution_overview}
+\end{figure}
+
+\section{Design Goals}
+
+The profile poisoning bypass made the problem precise. What we actually need is an attestation from a trusted authority --- the NRF --- that is issued at registration time, based on a policy the NF cannot see or modify, and that is cryptographically unforgeable. The defense should satisfy:
+
+\begin{enumerate}
+    \item \textbf{Operator-controlled authorization:} Whether an NF gets a token for a slice is decided by the operator, not by the NF's self-reported profile.
+    \item \textbf{Unforgeable:} An NF that was not issued a token for slice A cannot produce a valid token for slice A.
+    \item \textbf{Identity-bound:} A token issued to SMF-A cannot be used by SMF-B.
+    \item \textbf{Scope-bound:} A token for sd=000002 cannot be used to claim overload on sd=000001.
+    \item \textbf{Time-limited:} Tokens should expire so a stolen token eventually becomes useless.
+    \item \textbf{Locally verifiable:} The AMF should be able to verify a token without a live round-trip to the NRF.
+\end{enumerate}
+
+Requirement 6 rules out symmetric schemes that need a live key lookup. Requirements 2--5 point toward a digital signature over the relevant fields.
+
+\section{Why ECDSA, and Why P-256}
+
+Three options were considered:
+
+\textbf{HMAC:} Simple and fast. But HMAC is symmetric: the NRF and AMF share a secret key. In a multi-AMF deployment, managing that shared secret is cumbersome, and any AMF that holds the key can forge tokens.
+
+\textbf{RSA:} Asymmetric and well-established. But RSA signatures are 256--512 bytes depending on key size, and key generation is slow --- relevant for an NF that may restart frequently.
+
+\textbf{ECDSA (P-256):} Asymmetric, compact, and fast. A P-256 signature is 64 bytes. The public key is 33 bytes (compressed point). Key generation and verification are efficient on modern hardware. P-256 is the same curve 3GPP uses in 5G-AKA and in TLS across the 5G core, so it is a natural fit.
+
+We use the \texttt{micro-ecc} library \cite{microecc} (Kenneth Ledger, BSD license). It is about 1500 lines of portable C, has no external dependencies, and supports secp256r1 (P-256). Using micro-ecc avoids pulling in all of OpenSSL for one feature.
+
+\section{Token Format Design}
+
+The token is a pipe-delimited ASCII string:
+
+\begin{lstlisting}[style=httpstyle]
+<nf_uuid>|<sst>|<sd_hex6>|<dnn>|<expiry_unix>|<sig_128hex>
+\end{lstlisting}
+
+A concrete example:
+
+\begin{lstlisting}[style=httpstyle]
+a1b2c3d4-1234-5678-abcd-ef0123456789|1|000001|internet|
+1748000000|3f2a1c4e...7d8b9f (128 hex chars)
+\end{lstlisting}
+
+Design choices:
+
+\begin{itemize}
+    \item \textbf{NF UUID:} Binds the token to a specific NF. Prevents replay across NFs.
+    \item \textbf{SST + SD (hex6):} Explicitly scopes the token to one slice. Zero-padded 6-digit hex avoids any numeric/string comparison ambiguity.
+    \item \textbf{DNN:} Scopes to one data network. A token for \texttt{internet} cannot be used for \texttt{ims} on the same slice.
+    \item \textbf{Expiry as Unix timestamp:} Simple integer comparison at verify time.
+    \item \textbf{Signature as 128 hex chars:} 64 bytes = two 32-byte integers $r$ and $s$. Hex is safe in HTTP headers without escaping. Base64 would save about 32 bytes but adds complexity.
+\end{itemize}
+
+The signature covers the first five fields joined with pipes:
+\begin{lstlisting}[style=httpstyle]
+SHA-256("a1b2c3d4...|1|000001|internet|1748000000")
+\end{lstlisting}
+
+SHA-256 is used because ECDSA requires a fixed-size input and the payload is variable length.
+
+\section{NRF Side: Key Generation and Persistence}
+
+\subsection{\texttt{nrf\_ensure\_keys()}}
+
+At NRF startup, \texttt{nrf\_ensure\_keys()} is called from \texttt{src/nrf/nnrf-handler.c}:
+
+\begin{enumerate}
+    \item Check whether \texttt{tls/nrf\_scope\_private.key} and \texttt{tls/nrf\_scope\_public.key} exist.
+    \item If they do, read them (32 bytes private, 33 bytes compressed public).
+    \item If not, call \texttt{uECC\_make\_key()} to generate a fresh pair and write them to disk.
+\end{enumerate}
+
+\begin{lstlisting}[style=cstyle]
+static bool nrf_ensure_keys(void) {
+    FILE *f;
+    /* try to load existing keys */
+    f = fopen(NRF_PRIVKEY_PATH, "rb");
+    if (f) {
+        fread(g_nrf_privkey, 1, 32, f); fclose(f);
+        f = fopen(NRF_PUBKEY_PATH, "rb");
+        if (f) {
+            fread(g_nrf_pubkey, 1, 33, f); fclose(f);
+            g_nrf_keys_loaded = true;
+            return true;
+        }
+    }
+    /* generate new keypair */
+    if (!uECC_make_key(g_nrf_pubkey, g_nrf_privkey,
+                       uECC_secp256r1())) {
+        ogs_error("NRF: ECC key generation failed");
+        return false;
+    }
+    /* persist to disk */
+    f = fopen(NRF_PRIVKEY_PATH, "wb");
+    fwrite(g_nrf_privkey, 1, 32, f); fclose(f);
+    f = fopen(NRF_PUBKEY_PATH, "wb");
+    fwrite(g_nrf_pubkey, 1, 33, f); fclose(f);
+    g_nrf_keys_loaded = true;
+    return true;
+}
+\end{lstlisting}
+
+Persisting the keys matters: if the NRF restarts, previously issued tokens must still verify. Generating new keys on every restart would invalidate all tokens and force all SMFs to re-register.
+
+\section{Operator Policy: \texttt{nssf\_policy}}
+
+\subsection{The Problem with Self-Reported Profiles}
+
+As the bypass demonstrated, the NRF cannot use what the NF submits in its own profile. It needs an independent source of truth about which NF is authorized for which slice.
+
+We implement this as an operator-configured policy in \texttt{nrf.yaml}, which we call \texttt{nssf\_policy}. The name is borrowed from the NSSF, whose role involves maintaining slice policy. The structure is simple: it maps SMF IP addresses to authorized (sst, sd, dnn) tuples.
+
+\subsection{YAML Configuration}
+
+\begin{lstlisting}[style=yamlstyle]
+nssf_policy:
+  - smf_addr: 127.0.0.4
+    sst: 1
+    sd: 000001
+    dnn: internet
+  - smf_addr: 127.0.0.24
+    sst: 1
+    sd: 000002
+    dnn: internet
+\end{lstlisting}
+
+SMF-A at 127.0.0.4 is authorized for sd=000001. SMF-B at 127.0.0.24 is authorized for sd=000002 only. The operator writes this before deploying. SMFs cannot change it.
+
+\subsection{Data Structure}
+
+We added to \texttt{src/nrf/context.h}:
+
+\begin{lstlisting}[style=cstyle]
+typedef struct nrf_nssf_policy_s {
+    char    smf_addr[16];   /* IPv4 string */
+    uint8_t sst;
+    uint32_t sd;
+    char    dnn[64];
+} nrf_nssf_policy_t;
+\end{lstlisting}
+
+And in \texttt{nrf\_context\_t}:
+
+\begin{lstlisting}[style=cstyle]
+nrf_nssf_policy_t nssf_policy[16];
+int               num_of_nssf_policy;
+\end{lstlisting}
+
+The YAML parser in \texttt{src/nrf/context.c} fills this array at startup.
+
+\subsection{Policy Check at Registration}
+
+When an SMF registers, its source IP is checked against the policy:
+
+\begin{lstlisting}[style=cstyle]
+for (int i = 0; i < ogs_nrf_self()->num_of_nssf_policy; i++) {
+    nrf_nssf_policy_t *pol = &ogs_nrf_self()->nssf_policy[i];
+    if (strcmp(smf_addr, pol->smf_addr) == 0 &&
+        pol->sst == smf_sst &&
+        pol->sd  == smf_sd  &&
+        strcmp(pol->dnn, smf_dnn) == 0) {
+        /* match: issue token */
+        token = nrf_generate_scope_token(
+                    nf_instance_id,
+                    pol->sst, pol->sd, pol->dnn);
+        ogs_info("NRF: AUTHORISED %s for sst=%d sd=%06x",
+                 smf_addr, pol->sst, pol->sd);
+        break;
+    }
+}
+if (!token) {
+    ogs_warn("NRF: DENIED token to %s "
+             "(not in operator policy)", smf_addr);
+}
+\end{lstlisting}
+
+SMF-B claiming sd=000001 in its profile no longer matters. The policy check uses the NRF's own knowledge --- configured by the operator, not reported by the SMF. Since 127.0.0.24 is authorized only for sd=000002, it gets no token for sd=000001.
+
+\section{Token Generation: \texttt{nrf\_generate\_scope\_token()}}
+
+\begin{lstlisting}[style=cstyle]
+static char *nrf_generate_scope_token(
+        const char *nf_id,
+        uint8_t sst, uint32_t sd,
+        const char *dnn)
+{
+    char payload[256];
+    long expiry = (long)time(NULL) + 86400; /* 24 hours */
+
+    snprintf(payload, sizeof(payload),
+             "%s|%d|%06x|%s|%ld",
+             nf_id, sst, sd, dnn, expiry);
+
+    /* SHA-256 the payload */
+    uint8_t hash[32];
+    sha256((uint8_t*)payload, strlen(payload), hash);
+
+    /* ECDSA sign */
+    uint8_t sig[64];
+    if (!uECC_sign(g_nrf_privkey, hash, 32,
+                   sig, uECC_secp256r1())) {
+        ogs_error("NRF: ECDSA sign failed");
+        return NULL;
+    }
+
+    /* encode sig as 128 hex chars */
+    char sig_hex[129];
+    for (int i = 0; i < 64; i++)
+        snprintf(sig_hex + 2*i, 3, "%02x", sig[i]);
+
+    /* build full token */
+    char *token = ogs_malloc(300);
+    snprintf(token, 300, "%s|%s", payload, sig_hex);
+    return token;
+}
+\end{lstlisting}
+
+The 24-hour expiry is a practical balance: long enough that an SMF running normally never needs to worry about token expiry during its uptime, short enough that a stolen token from a decommissioned NF becomes useless within a day.
+
+\section{SMF Side: Storing and Sending the Token}
+
+\subsection{SMF-A (Legitimate)}
+
+After registration, SMF-A looks for the \texttt{Nrf-Scope-Token} header in the NRF's response. If present, it stores the token:
+
+\begin{lstlisting}[style=cstyle]
+const char *scope_token = ogs_sbi_header_get(
+    response->http.headers, "Nrf-Scope-Token");
+if (scope_token) {
+    if (smf_self()->oci_scope_token)
+        ogs_free(smf_self()->oci_scope_token);
+    smf_self()->oci_scope_token = ogs_strdup(scope_token);
+    ogs_info("SMF: stored NRF scope token");
+}
+\end{lstlisting}
+
+When SMF-A sends an OCI header, it appends the token:
+
+\begin{lstlisting}[style=cstyle]
+if (smf_self()->oci_scope_token) {
+    snprintf(oci_header_buf, sizeof(oci_header_buf),
+        "max-rr=%d;ovalidity=%d;"
+        "s-nssai={\"sst\":%d,\"sd\":\"%06x\"};"
+        "nf-instance-id=%s;"
+        "Scope-Token: %s",
+        reduction_metric, validity_seconds,
+        sst, sd, smf_self()->nf_instance_id,
+        smf_self()->oci_scope_token);
+} else {
+    /* no token: send OCI without scope token */
+    ...
+}
+\end{lstlisting}
+
+\subsection{SMF-B (Rogue, for Testing)}
+
+SMF-B has no valid token (denied at registration). For testing, we made it construct a forged token with an all-zero 128-hex signature:
+
+\begin{lstlisting}[style=cstyle]
+long fake_expiry = (long)time(NULL) + 86400;
+char forged_token[300];
+snprintf(forged_token, sizeof(forged_token),
+    "00000000-0000-0000-0000-000000000000|1|000001"
+    "|internet|%ld|"
+    "0000000000000000000000000000000000000000"
+    "0000000000000000000000000000000000000000"
+    "000000000000000000000000000000000000000000000000",
+    fake_expiry);
+
+char oci_with_forged[1536]; /* enlarged from 1024 */
+snprintf(oci_with_forged, sizeof(oci_with_forged),
+    "max-rr=100;ovalidity=15;"
+    "s-nssai={\"sst\":1,\"sd\":\"000001\"};"
+    "nf-instance-id=%s;"
+    "Scope-Token: %s",
+    smf_self()->nf_instance_id, forged_token);
+\end{lstlisting}
+
+The original 1024-byte buffer triggered \texttt{-Werror=format-truncation} because a 194-character token pushed the total well past that limit. We enlarged the buffer to 1536 bytes.
+
+\section{AMF Side: The 9-Step Verification}
+
+The function \texttt{amf\_verify\_scope\_token()} in \texttt{src/amf/sbi-path.c} performs all verification every time the AMF parses an OCI header with a \texttt{Scope-Token} field.
+
+\subsection{Public Key Loading}
+
+Before verification can happen, the AMF needs the NRF's public key. This is loaded lazily on first use:
+
+\begin{lstlisting}[style=cstyle]
+static bool amf_ensure_pubkey(void) {
+    if (g_amf_pubkey_loaded) return true;
+
+    FILE *f = fopen(AMF_PUBKEY_PATH, "rb");
+    if (!f) {
+        ogs_error("AMF: cannot open NRF public key: %s",
+                  AMF_PUBKEY_PATH);
+        return false;
+    }
+    size_t n = fread(g_amf_pubkey, 1, 33, f);
+    fclose(f);
+    if (n != 33) {
+        ogs_error("AMF: pubkey wrong size (%zu bytes)", n);
+        return false;
+    }
+    g_amf_pubkey_loaded = true;
+    return true;
+}
+\end{lstlisting}
+
+\texttt{AMF\_PUBKEY\_PATH} points to the same \texttt{tls/nrf\_scope\_public.key} file the NRF wrote at startup.
+
+\subsection{The Nine Steps}
+
+\begin{lstlisting}[style=cstyle]
+static bool amf_verify_scope_token(
+        const char *token,
+        const char *oci_nf_id,
+        uint8_t oci_sst, uint32_t oci_sd)
+{
+    /* Step 1: NULL check */
+    if (!token || strlen(token) == 0) {
+        ogs_warn("AMF: OCI has no scope token");
+        return false;
+    }
+
+    /* Step 2: Parse - split on '|' */
+    char buf[512];
+    strncpy(buf, token, sizeof(buf)-1);
+    char *tok_nf_id  = strtok(buf, "|");
+    char *tok_sst    = strtok(NULL, "|");
+    char *tok_sd     = strtok(NULL, "|");
+    char *tok_dnn    = strtok(NULL, "|");
+    char *tok_expiry = strtok(NULL, "|");
+    char *tok_sig    = strtok(NULL, "|");
+    if (!tok_nf_id || !tok_sst || !tok_sd ||
+        !tok_dnn   || !tok_expiry || !tok_sig) {
+        ogs_warn("AMF: malformed token (too few fields)");
+        return false;
+    }
+
+    /* Step 3: Expiry check */
+    long expiry = atol(tok_expiry);
+    if (time(NULL) > expiry) {
+        ogs_warn("AMF: token expired");
+        return false;
+    }
+
+    /* Step 4: Signature length */
+    if (strlen(tok_sig) != 128) {
+        ogs_warn("AMF: sig wrong length (%zu)",
+                 strlen(tok_sig));
+        return false;
+    }
+
+    /* Step 5: Hex-decode signature */
+    uint8_t sig_bytes[64];
+    for (int i = 0; i < 64; i++) {
+        unsigned int byte;
+        if (sscanf(tok_sig + 2*i, "%02x", &byte) != 1)
+            return false;
+        sig_bytes[i] = (uint8_t)byte;
+    }
+
+    /* Step 6: Rebuild payload and SHA-256 hash it */
+    char payload[256];
+    snprintf(payload, sizeof(payload),
+             "%s|%s|%s|%s|%s",
+             tok_nf_id, tok_sst, tok_sd,
+             tok_dnn, tok_expiry);
+    uint8_t hash[32];
+    sha256((uint8_t*)payload, strlen(payload), hash);
+
+    /* Step 7: ECDSA verify */
+    if (!amf_ensure_pubkey()) return false;
+    if (!uECC_verify(g_amf_pubkey, hash, 32,
+                     sig_bytes, uECC_secp256r1())) {
+        ogs_warn("AMF: ECDSA signature verification failed");
+        return false;
+    }
+
+    /* Step 8: NF identity binding */
+    if (strcmp(tok_nf_id, oci_nf_id) != 0) {
+        ogs_warn("AMF: token NF ID mismatch (replay?)");
+        return false;
+    }
+
+    /* Step 9: Scope check */
+    uint8_t  tok_sst_val = (uint8_t)atoi(tok_sst);
+    uint32_t tok_sd_val  = (uint32_t)strtoul(tok_sd,
+                                             NULL, 16);
+    if (tok_sst_val != oci_sst || tok_sd_val != oci_sd) {
+        ogs_warn("AMF: token scope mismatch "
+                 "(escalation attempt?)");
+        return false;
+    }
+
+    return true; /* all 9 steps passed */
+}
+\end{lstlisting}
+
+\subsection{Demo: NRF Issuing Token and AMF Verifying}
+
+Figure~\ref{fig:token_demo} shows the NRF log when SMF-A registers --- the policy check passes and a token is issued. Figure~\ref{fig:ecdsa_demo} shows two cases side-by-side: on the left, a PDU session failing because SMF-B's forged token is rejected; on the right, a session succeeding because SMF-A's valid token passes all 9 steps.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.85\textwidth]{token_ask.png}
+\caption{NRF log showing SMF-A's registration request being matched against the operator policy and a scope token being issued.}
+\label{fig:token_demo}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.85\textwidth]{stage4_1.png}
+\caption{AMF rejecting a PDU session because the forged scope token fails ECDSA verification at step 7.}
+\label{fig:forged_fail}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.85\textwidth]{stage4_2.png}
+\caption{AMF accepting a legitimate OCI from SMF-A after all 9 verification steps pass.}
+\label{fig:valid_pass}
+\end{figure}
+
+\section{Why This Defeats the Profile Poisoning Bypass}
+
+When SMF-B tries the NRF profile poisoning again:
+
+\begin{itemize}
+    \item The NRF accepts the registration update (it still cannot block profile changes).
+    \item The NRF's \texttt{nssf\_policy} check for sd=000001 against 127.0.0.24 finds no match.
+    \item No token is issued for sd=000001.
+    \item SMF-B has no valid token. It can construct a forged one, but cannot produce a valid ECDSA signature without the NRF's private key.
+    \item The AMF's step-7 ECDSA check fails. The OCI is dropped.
+\end{itemize}
+
+The only way to defeat this defense is to obtain the NRF's private key --- which is a key management problem, not a protocol design gap.
+
+% ═══════════════════════════════════════════════════════════════════════
+\chapter{Open5GS OCI Expiry Bug}
+\label{ch:expiry}
+% ═══════════════════════════════════════════════════════════════════════
+
+\section{How We Found It}
+
+During the latency measurement phase, we ran into a confusing problem: after the first OCI event in an experiment run, the AMF kept rejecting PDU sessions long after the 15-second validity window should have ended. Waiting 20 seconds, 30 seconds --- new sessions still got 503.
+
+This was a problem for measurement purposes because we needed to cycle: normal session $\to$ OCI event $\to$ wait for throttle to expire $\to$ normal session $\to$ next OCI event. Without the throttle expiring, we could only collect one sample per test run, which made the process extremely tedious.
+
+Our first instinct was a timing issue somewhere in the UERANSIM setup. But after adding more logging, it became clear the AMF's throttle hash table still had the entry long after 15 seconds.
+
+\section{Tracing the Bug}
+
+Looking at \texttt{lib/sbi/message.h}, which defines the struct holding OCI state:
+
+\begin{lstlisting}[style=cstyle]
+/* Open5GS original */
+typedef struct amf_overload_info_s {
+    int reduction_metric;
+} amf_overload_info_t;
+\end{lstlisting}
+
+There is no expiry field. Checking the OCI parsing code confirmed that \texttt{ovalidity} (the period-of-validity from the header) is parsed but never stored. The spec is unambiguous on this point --- TS 29.500, Section 5.2.3.2.9 says: ``After the OCI Period-of-Validity has elapsed, the NF service consumer shall resume normal operation.'' Open5GS was not implementing it. The throttle entry, once created, stayed until a new OCI with metric 0 explicitly cleared it.
+
+\section{The Fix}
+
+We added a \texttt{valid\_until} field to the struct:
+
+\begin{lstlisting}[style=cstyle]
+/* Fixed version */
+typedef struct amf_overload_info_s {
+    int    reduction_metric;
+    time_t valid_until;   /* unix timestamp of expiry */
+} amf_overload_info_t;
+\end{lstlisting}
+
+In the OCI storage code:
+
+\begin{lstlisting}[style=cstyle]
+oci_info->reduction_metric = reduction_metric;
+oci_info->valid_until = (validity_seconds > 0)
+    ? (time(NULL) + validity_seconds)
+    : 0;
+\end{lstlisting}
+
+In the PDU session handling path, before using the throttle entry:
+
+\begin{lstlisting}[style=cstyle]
+ogs_hash_set_t *oci_hash = amf_self()->oci_hash;
+amf_overload_info_t *oci_info =
+    ogs_hash_get(oci_hash, key, key_len);
+
+/* evict if expired */
+if (oci_info && oci_info->valid_until > 0
+        && time(NULL) > oci_info->valid_until) {
+    ogs_hash_set(oci_hash, key, key_len, NULL);
+    ogs_free(oci_info);
+    oci_info = NULL;
+    ogs_info("AMF: OCI entry for %s expired, evicted", key);
+}
+
+if (oci_info && oci_info->reduction_metric > 0) {
+    /* throttle active: reject or reduce */
+    ...
+}
+\end{lstlisting}
+
+After this fix, throttle entries automatically became inactive once the validity window passed. The experiment cycling started working, and collecting 286 samples became feasible.
+
+\section{Impact of the Bug}
+
+This bug has real security implications beyond making our measurements inconvenient. Without expiry, a single OCI event from a rogue NF causes permanent denial-of-service on a slice --- until the NF sends an explicit clearing OCI or the AMF restarts. With the fix, the worst-case impact is bounded by the \texttt{ovalidity} window. In our tests that was 15 seconds, which is still disruptive but self-healing.
+
+The spec was clear. This was an incomplete implementation in Open5GS's AMF, not a misunderstanding of the specification.
+
+% ═══════════════════════════════════════════════════════════════════════
+\chapter{Evaluation}
+\label{ch:eval}
+% ═══════════════════════════════════════════════════════════════════════
+
+\section{Measurement Setup}
+
+\subsection{Test Machine}
+
+All experiments ran on a single Ubuntu Linux machine. The 5G components communicated over loopback, so the latency numbers reflect computation time only (ECDSA operations, SHA-256, hex encoding/decoding) with no network delay component. This is intentional: we wanted to measure the cryptographic overhead in isolation, not a mix of computation and network noise.
+
+\subsection{Three Measurement Paths}
+
+We measured the time inside \texttt{amf\_verify\_scope\_token()} for three cases:
+
+\begin{enumerate}
+    \item \textbf{No-token path:} OCI header has no \texttt{Scope-Token} field. The function returns false at step 1 (NULL check). This is the baseline: just the cost of entering the function.
+    \item \textbf{Valid-token path:} OCI has a properly signed token from the NRF. All 9 steps pass.
+    \item \textbf{Forged-token path:} OCI has a token with a valid format but an all-zero signature. Steps 1--6 pass; step 7 (ECDSA verify) fails.
+\end{enumerate}
+
+\subsection{Sample Collection}
+
+We used \texttt{clock\_gettime(CLOCK\_MONOTONIC)} to log elapsed nanoseconds for each OCI event. We collected:
+
+\begin{itemize}
+    \item 108 samples for the no-token path
+    \item 47 samples for the valid-token path
+    \item 131 samples for the forged-token path
+\end{itemize}
+
+Total: 286 samples.
+
+For the valid-token and forged-token paths, we relied on the 15-second validity window and the expiry fix to cycle through OCI events. An early batch of 45 valid-token samples showed a bimodal gap that turned out to be CPU frequency scaling on a cold run. After letting the machine warm up and disabling power management, we collected a fresh 47-sample set that had a clean single distribution.
+
+\section{Latency Results}
+
+\begin{table}[h]
+\centering
+\caption{Summary statistics for AMF token verification latency}
+\begin{tabular}{lrrrrrrr}
+\toprule
+\textbf{Path} & \textbf{N} & \textbf{Mean} & \textbf{Median} & \textbf{StdDev} & \textbf{Min} & \textbf{P95} & \textbf{Max} \\
+\midrule
+No token        & 108 & 313\,ns    & 263\,ns    & 136\,ns    & 196\,ns   & 533\,ns    & 1076\,ns   \\
+Valid token     & 47  & 1595\,$\mu$s & 1624\,$\mu$s & 146\,$\mu$s & 1325\,$\mu$s & 1755\,$\mu$s & 1756\,$\mu$s \\
+Forged token    & 131 & 1618\,$\mu$s & 1652\,$\mu$s & 107\,$\mu$s & 1348\,$\mu$s & 1762\,$\mu$s & 1788\,$\mu$s \\
+\bottomrule
+\end{tabular}
+\label{tab:latency_stats}
+\end{table}
+
+\subsection{Absolute Overhead}
+
+The no-token path costs about 313\,ns --- basically just the function call and a NULL pointer check. This is the baseline.
+
+The ECDSA paths (both valid and forged) take about 1.6\,ms. This is essentially all ECDSA verification time. Software P-256 verification on a general-purpose CPU typically runs 1--2\,ms, which is consistent with what micro-ecc achieves.
+
+The 5000$\times$ gap between no-token and ECDSA paths is visible in the CDF plot (Figure~\ref{fig:eval_figs}). The two ECDSA distributions overlap substantially, while the no-token distribution sits in a completely different region of the graph.
+
+\subsection{Is 1.6\,ms Acceptable?}
+
+OCI events are triggered only when an NF is actually overloaded. In normal operation, the AMF never runs the verify function at all. During an overload episode, OCI headers arrive at most once per \texttt{ovalidity} period --- 15 seconds in our tests. So the AMF runs ECDSA verification at most once every 15 seconds, not on every PDU session.
+
+For comparison, a PDU session setup involves multiple HTTP/2 round-trips and takes hundreds of milliseconds total. Adding 1.6\,ms to one message during a rare overload episode is not going to be the bottleneck.
+
+\subsection{Timing Side-Channel Analysis}
+
+If an attacker could tell ``my token passed'' from ``my token failed'' by observing the AMF's response time, they could potentially probe the signature scheme. From Table~\ref{tab:latency_stats}, the mean difference between valid and forged paths is:
+\[
+    1618 - 1595 = 23 \; \mu s
+\]
+The standard deviations are 146\,$\mu$s (valid) and 107\,$\mu$s (forged) --- both much larger than 23\,$\mu$s. An attacker measuring response time over a network, where noise is in the milliseconds, cannot distinguish pass from fail. Even locally, the natural variation in scheduling and cache state dominates any systematic timing difference.
+
+Note that micro-ecc does not guarantee constant-time ECDSA verification. In a high-security deployment this would be worth revisiting. For the threat model here (timing via network-level response latency), the natural noise provides more than enough cover.
+
+Figure~\ref{fig:eval_figs} (center panel) shows the overlapping box plots. The medians are close (1624\,$\mu$s vs 1652\,$\mu$s) and the interquartile ranges overlap significantly.
+
+\section{Bytes Overhead}
+
+\begin{table}[h]
+\centering
+\caption{OCI header size with and without scope token}
+\begin{tabular}{lrr}
+\toprule
+\textbf{Configuration} & \textbf{Header size} & \textbf{Overhead} \\
+\midrule
+Without scope token & 201 bytes & --- \\
+With scope token    & 410 bytes & +209 bytes (2.04$\times$) \\
+\bottomrule
+\end{tabular}
+\label{tab:bytes}
+\end{table}
+
+The baseline OCI header is 201 bytes (max-rr, ovalidity, s-nssai JSON, nf-instance-id UUID). Adding the scope token brings it to 410 bytes.
+
+The extra 209 bytes break down roughly as:
+\begin{itemize}
+    \item Token prefix (\texttt{; Scope-Token: }): 16 bytes
+    \item UUID field: 36 bytes
+    \item sst + sd + dnn + expiry: ~30 bytes
+    \item 128-hex signature: 128 bytes
+    \item Pipe separators: 5 bytes
+\end{itemize}
+
+This is a real per-message overhead. For OCI events (which are rare), it does not matter much. If OCI were sent on every response --- which is not the intended use case --- a more compact encoding (e.g., base64 for the signature) would be worth the added complexity.
+
+\section{Security Properties Verified}
+
+\subsection{Attack Blocked}
+
+With the token defense enabled, we ran the full attack from Chapter~\ref{ch:attack}. SMF-B sent OCI with a forged token. The AMF's step-7 ECDSA check failed. The OCI was dropped, no throttle entry was created, and all Slice A PDU sessions continued normally.
+
+We also ran the combined profile-poisoning bypass (Chapter~\ref{ch:oracle}) with a forged token. SMF-B re-registered with an expanded profile, but still had no valid token for sd=000001. The ECDSA check failed anyway. The attack remained blocked.
+
+\subsection{Legitimate OCI Accepted}
+
+We tested the legitimate case: SMF-A genuinely signaling overload. It sent OCI with its valid token. All 9 steps passed. The AMF stored the throttle, PDU sessions were correctly throttled, and after the validity window our expiry fix evicted the entry and sessions resumed. The mechanism works for the intended use case.
+
+\subsection{Attack Impact: UE Rejection Timeline}
+
+Figure~\ref{fig:eval_figs} (right panel) shows UE rejection counts per OCI validity window. Without defense, all new UE sessions are rejected from window 1 onward. With the token defense, the forged OCI is blocked in window 1 and no UEs are rejected throughout the attack period.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\textwidth]{fig1_latency_bytes.png}
+\caption{Left: Mean latency for three verification paths (log scale, 5000$\times$ gap between no-token and ECDSA paths). Center: Box plots of valid vs forged token distributions --- the overlapping distributions confirm no exploitable timing side-channel. Right: Per-message bytes overhead of adding the scope token (201\,B to 410\,B).}
+\label{fig:eval_figs}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\textwidth]{fig2_cdf_timeline.png}
+\caption{Left: CDF of all three verification paths on log scale --- the 5000$\times$ gap between no-token and ECDSA paths is visible. Right: UE rejection count per OCI validity window. Without defense, all new Slice A sessions are rejected from window 1. With the token defense, no UEs are rejected.}
+\label{fig:eval_cdf}
+\end{figure}
+
+% ═══════════════════════════════════════════════════════════════════════
+\chapter{Implementation Details and Lessons Learned}
+\label{ch:impl}
+% ═══════════════════════════════════════════════════════════════════════
+
+\section{Files Modified}
+
+\begin{table}[h]
+\centering
+\caption{Summary of all source file changes}
+\begin{tabular}{p{0.40\textwidth}p{0.52\textwidth}}
+\toprule
+\textbf{File} & \textbf{What was added/changed} \\
+\midrule
+\texttt{src/nrf/nnrf-handler.c}   & Key generation, YAML policy loading, nssf\_policy check, scope token generation (\texttt{nrf\_generate\_scope\_token}) \\[4pt]
+\texttt{src/nrf/context.h}        & \texttt{nrf\_nssf\_policy\_t} struct, policy array and counter in \texttt{nrf\_context\_t} \\[4pt]
+\texttt{src/nrf/context.c}        & YAML parser for the \texttt{nssf\_policy} block \\[4pt]
+\texttt{src/amf/sbi-path.c}       & Oracle check (stage 1), public key loading (\texttt{amf\_ensure\_pubkey}), 9-step token verification (\texttt{amf\_verify\_scope\_token}), expiry eviction, latency measurement \\[4pt]
+\texttt{lib/sbi/message.h}        & Added \texttt{valid\_until} to \texttt{amf\_overload\_info\_t} \\[4pt]
+\texttt{src/smf/sbi-path.c}       & SMF-A: store and forward scope token; SMF-B: forged OCI and token; buffer size increase (1024→1536) \\[4pt]
+\texttt{install/etc/open5gs/nrf.yaml} & Added \texttt{nssf\_policy} section with two entries \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Third-Party Dependencies}
+
+\textbf{micro-ecc} \cite{microecc}: We embed the micro-ecc source directly into the NRF and AMF C files rather than linking it as a library. This avoids modifying the Open5GS build system. micro-ecc is about 1500 lines of portable C, BSD 2-clause licensed, and used in embedded TLS stacks.
+
+\textbf{SHA-256}: We embedded a public-domain SHA-256 implementation (about 100 lines) in both \texttt{nnrf-handler.c} and \texttt{sbi-path.c}. Using OpenSSL for this one operation would have been excessive.
+
+\section{Compile-Time Guards}
+
+Both the oracle check and the token check are wrapped in \texttt{\#ifdef} guards:
+
+\begin{lstlisting}[style=cstyle]
+#define ORACLE_DEFENSE_ENABLED 1
+#define TOKEN_DEFENSE_ENABLED  1
+\end{lstlisting}
+
+This lets us test each stage independently. We can enable oracle-only to reproduce the bypass, then enable token-only to test the full defense without the oracle layer. It made reasoning about which code path was active during experiments much cleaner.
+
+\section{Things That Did Not Work on the First Try}
+
+\textbf{YAML key mismatch:} When we first added the \texttt{nssf\_policy} section, we added it to the source tree's \texttt{nrf.yaml}. The running NRF was reading from \texttt{install/etc/open5gs/nrf.yaml}. The policy was never loaded. All tokens came back as DENIED. We spent a while convinced there was a parser bug before realizing the path difference. After that we always verified which config file a running process is actually using.
+
+\textbf{Buffer truncation:} The \texttt{-Werror=format-truncation} error in SMF-B happened because we underestimated the token length. UUID (36) + separators (5) + sst/sd/dnn/expiry (~25) + 128-hex sig = about 200 characters. The original 1024-byte buffer for the OCI without a token was fine. Adding the token brought the total to about 400 characters for the token alone, plus the OCI fields, which blew past 1024.
+
+\textbf{Bimodal latency in valid-token measurements:} The first batch of 45 valid-token measurements had two clusters: one around 1350\,$\mu$s and another around 1600\,$\mu$s. After thinking about it, we realized this was CPU frequency scaling. The machine was in a low-power state for the first several measurements. Disabling power management and letting the CPU warm up produced a single clean distribution.
+
+\textbf{Token not found by AMF:} Early on, the AMF's OCI parser did not know to look for the \texttt{Scope-Token} field. The OCI header uses semicolons between fields, and we had initially appended the token in a format the parser did not recognize. We adjusted to use \texttt{; Scope-Token: <value>}, consistent with how extended HTTP parameters typically work.
+
+% ═══════════════════════════════════════════════════════════════════════
+\chapter{Conclusion}
+\label{ch:conclusion}
+% ═══════════════════════════════════════════════════════════════════════
+
+\section{Summary of Work Done}
+
+This project started with a fairly specific question: can a registered but malicious NF disrupt a slice it is not supposed to touch? The answer turned out to be yes, and the attack mechanism was simpler than we initially expected. The OCI header in 5G's HTTP/2 signaling carries no authentication of who is allowed to signal overload for a given slice. A rogue NF can send an OCI claiming 100\% overload for any slice, and the AMF will accept it without question.
+
+We demonstrated this on a real Open5GS testbed with two slices. UEs on the victim slice begin getting rejected within one OCI validity window after the attack starts.
+
+The oracle defense (from WO 2023/038756 A1 \cite{wipo2023}) works against the naive attacker but fails against anyone who simply re-registers with an expanded NRF profile. This failure mode is what pushed us toward the cryptographic solution. The ECDSA scope-token defense addresses the root cause: it puts the authorization decision in the hands of the operator at deployment time, not the NF at registration time. A token issued at registration is signed by the NRF's private key, and no NF --- even one that has manipulated its own profile --- can forge that signature without the key.
+
+Along the way, we found and fixed a real bug in Open5GS: OCI throttle state never expired, contrary to the 3GPP specification. The fix was small but the impact was not: without it, a single OCI event from an attacker causes permanent denial-of-service until the AMF restarts.
+
+Measurements show the defense costs about 1.6\,ms of ECDSA overhead per OCI event and adds 209 bytes to the OCI header. Both are acceptable given how infrequently OCI events occur in normal operation. The 23\,$\mu$s timing difference between valid and forged token verification is too small to exploit as a side-channel.
+
+\section{Limitations}
+
+There are several things this work does not fully address, and being honest about them seems worth more than glossing over them.
+
+\textbf{Static operator policy:} The \texttt{nssf\_policy} is edited before deployment. Adding a new SMF to a running network requires updating the YAML and restarting the NRF, which forces all SMFs to re-register. A production implementation would need integration with a provisioning system that can push policy updates without full restarts.
+
+\textbf{Key rotation:} If the NRF's private key needs to change (routine rotation, suspected compromise), all existing tokens become invalid and every SMF needs to re-register. A rollover mechanism that accepts both the old and new public keys during a transition window would be needed in practice.
+
+\textbf{Multiple NRFs:} In federated or large deployments, there may be multiple NRFs. How the public keys are distributed to all AMFs in that scenario is not addressed here.
+
+\textbf{Not standardized:} The \texttt{Scope-Token} field in the OCI header and the \texttt{Nrf-Scope-Token} registration response are not part of any 3GPP release. Deploying this in a real network would require standardization or a bilateral operator agreement to use these extensions.
+
+\textbf{Scope limited to OCI:} We focused on OCI specifically. There may be other response headers or control signals in 5G SBA with similar authentication gaps that we have not examined.
+
+\section{Future Work}
+
+\begin{itemize}
+    \item Token refresh: the SMF should be able to get a new token from the NRF before the current one expires, without triggering a full re-registration.
+    \item Explore whether the mechanism can be expressed using the existing 3GPP OAuth 2.0 framework, which already has the NRF issuing signed JWT tokens for NF-to-NF service invocation. OCI authorization might be expressible as an additional claim in those tokens.
+    \item Test on a distributed setup (separate machines for each NF) to measure latency with realistic network delays, not just loopback.
+    \item Audit other 5G SBA response headers for similar authorization gaps.
+    \item Investigate whether the NRF can be extended to validate slice capability claims against an external policy database, rather than accepting self-reported profiles at face value.
+\end{itemize}
+
+\section{Closing Thought}
+
+The core issue here is not unique to OCI. Any time a system authenticates \textit{who} is sending a message but not \textit{what they are authorized to claim} in that message, a similar gap exists. 5G SBA's access token model was built around service invocation --- controlling who can call what. Extending that model to cover response-side claims like OCI would require thinking about what ``authorization'' means in a response context. That is an open design question in 5G security. OCI poisoning is a concrete, demonstrable case where the current answer is ``nothing'' --- and this work shows that ``nothing'' is exploitable.
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}
