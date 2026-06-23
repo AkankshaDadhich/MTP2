@@ -34,6 +34,7 @@
  *    Validates OCI S-NSSAI against NRF profile.  Bypassed when the
  *    rogue SMF poisons its NRF profile with the victim S-NSSAI.
  *
+<<<<<<< HEAD
  *  TOKEN_DEFENSE_ENABLED 1 — Stage 3 NRF-backed ECDSA scope token
  *    NRF issues ECDSA-signed token after NSSF policy check; AMF/SCP
  *    verify with NRF public key only — private key never leaves NRF.
@@ -92,6 +93,22 @@ static void amf_ensure_pubkey(void)
 
 /* Verify an ECDSA scope token against the OCI-claimed S-NSSAI.
  * Returns  0  on success (signature valid, not expired, scope matches).
+=======
+ *  TOKEN_DEFENSE_ENABLED 1 — Stage 3 NRF-backed HMAC scope token
+ *    NRF issues token only after NSSF policy check; token binds NF-ID
+ *    to authorised S-NSSAIs.  Even a poisoned NRF profile cannot
+ *    produce a valid token for an unauthorised slice.
+ */
+#define ORACLE_DEFENSE_ENABLED 1
+#define TOKEN_DEFENSE_ENABLED  1
+
+/* Shared HMAC key — known to NRF (issuer), AMF, SCP.  NOT known to SMF. */
+#define AMF_SCOPE_TOKEN_SECRET  "OCI_NRF_SCOPE_SECRET_KEY_2024"
+#define AMF_SHA256_DIGEST_SIZE  32
+
+/* Verify a scope token and check it covers the OCI-claimed S-NSSAI.
+ * Returns  0  on success (HMAC valid, not expired, scope matches).
+>>>>>>> cdb5f7c6b42ca7163f0ccc35e94cc3f7b61afbf8
  * Returns -1  on any failure (sets *reason to a static string). */
 static int amf_verify_scope_token(
         const char *token,
@@ -100,6 +117,7 @@ static int amf_verify_scope_token(
         const char *oci_dnn,
         const char **reason)
 {
+<<<<<<< HEAD
     char buf[700];
     char payload[512];
     char *saveptr = NULL;
@@ -117,6 +135,24 @@ static int amf_verify_scope_token(
     if (!token || !*token)    { *reason = "no token"; return -1; }
 
     /* Parse: nf_id|sst|sd_hex|dnn|expiry|ecdsa_sig_hex */
+=======
+    char buf[600];
+    char payload[512];
+    char mac_hex[AMF_SHA256_DIGEST_SIZE * 2 + 1];
+    uint8_t mac[AMF_SHA256_DIGEST_SIZE];
+    char *saveptr = NULL;
+    char *p_nfid, *p_sst, *p_sd, *p_dnn, *p_expiry, *p_hmac;
+    long expiry;
+    unsigned int tok_sst = 0, tok_sd = 0;
+    int k;
+
+    (void)nf_instance_id;   /* unused in verify; present for logging callers */
+    (void)oci_dnn;
+
+    if (!token || !*token) { *reason = "no token"; return -1; }
+
+    /* Parse: nf_id|sst|sd_hex|dnn|expiry|hmac_hex */
+>>>>>>> cdb5f7c6b42ca7163f0ccc35e94cc3f7b61afbf8
     strncpy(buf, token, sizeof(buf) - 1);
     buf[sizeof(buf) - 1] = '\0';
 
@@ -125,9 +161,15 @@ static int amf_verify_scope_token(
     p_sd     = strtok_r(NULL, "|", &saveptr);
     p_dnn    = strtok_r(NULL, "|", &saveptr);
     p_expiry = strtok_r(NULL, "|", &saveptr);
+<<<<<<< HEAD
     p_sighex = strtok_r(NULL, "|", &saveptr);
 
     if (!p_nfid || !p_sst || !p_sd || !p_dnn || !p_expiry || !p_sighex) {
+=======
+    p_hmac   = strtok_r(NULL, "|", &saveptr);
+
+    if (!p_nfid || !p_sst || !p_sd || !p_dnn || !p_expiry || !p_hmac) {
+>>>>>>> cdb5f7c6b42ca7163f0ccc35e94cc3f7b61afbf8
         *reason = "malformed token"; return -1;
     }
 
@@ -135,6 +177,7 @@ static int amf_verify_scope_token(
     expiry = strtol(p_expiry, NULL, 10);
     if (time(NULL) > expiry) { *reason = "token expired"; return -1; }
 
+<<<<<<< HEAD
     /* Signature must be exactly ECC_BYTES*2 bytes = ECC_BYTES*4 hex chars */
     if ((int)strlen(p_sighex) != ECC_BYTES * 4) {
         *reason = "bad signature length"; return -1;
@@ -163,6 +206,26 @@ static int amf_verify_scope_token(
     }
 
     /* Scope check: token sst/sd vs OCI-claimed sst/sd */
+=======
+    /* Re-compute HMAC over payload (everything before the last '|') */
+    snprintf(payload, sizeof(payload),
+             "%s|%s|%s|%s|%s", p_nfid, p_sst, p_sd, p_dnn, p_expiry);
+
+    ogs_hmac_sha256(
+        (const uint8_t *)AMF_SCOPE_TOKEN_SECRET,
+        (uint32_t)strlen(AMF_SCOPE_TOKEN_SECRET),
+        (const uint8_t *)payload, (uint32_t)strlen(payload),
+        mac, AMF_SHA256_DIGEST_SIZE);
+
+    for (k = 0; k < AMF_SHA256_DIGEST_SIZE; k++)
+        snprintf(mac_hex + k * 2, 3, "%02x", mac[k]);
+
+    if (strcmp(mac_hex, p_hmac) != 0) {
+        *reason = "HMAC mismatch"; return -1;
+    }
+
+    /* Scope check: token sst/sd vs OCI claimed sst/sd */
+>>>>>>> cdb5f7c6b42ca7163f0ccc35e94cc3f7b61afbf8
     sscanf(p_sst, "%u", &tok_sst);
     sscanf(p_sd,  "%x", &tok_sd);
     if ((uint8_t)tok_sst != oci_sst || (uint32_t)tok_sd != oci_sd) {
@@ -173,7 +236,10 @@ static int amf_verify_scope_token(
     *reason = "OK";
     return 0;
 }
+<<<<<<< HEAD
 #endif /* TOKEN_DEFENSE_ENABLED */
+=======
+>>>>>>> cdb5f7c6b42ca7163f0ccc35e94cc3f7b61afbf8
 
 int amf_sbi_client_handler(
         int status, ogs_sbi_response_t *response, void *data)
@@ -479,6 +545,7 @@ int amf_sess_sbi_discover_and_send(
         ogs_sbi_discovery_option_t *discovery_option,
         ogs_sbi_request_t *(*build)(amf_sess_t *sess, void *data),
         ran_ue_t *ran_ue, amf_sess_t *sess, int state, void *data)
+<<<<<<< HEAD
 {
     int r;
     int rv;
@@ -523,6 +590,48 @@ int amf_sess_sbi_discover_and_send(
             return OGS_ERROR;
         }
     }
+=======
+{    
+    // //Added by akanksha
+    // // =================== YOUR THROTTLING CHECK STARTS HERE ===================
+    // if (service_type == OGS_SBI_SERVICE_TYPE_NSMF_PDUSESSION && discovery_option) {
+    //     // We need the target NF instance ID to check if it's overloaded
+    //     char *target_nf_id = discovery_option->target_nf_instance_id;
+
+    //     if (target_nf_id) {
+    //         ogs_hash_t *overload_peers = amf_self()->overload_peers;
+    //         amf_overload_info_t *info = ogs_hash_get(overload_peers, target_nf_id, OGS_HASH_KEY_STRING);
+    //         ogs_info("Checking overload for SMF [%s]. Overload info found: [%s]", 
+    //          target_nf_id, info ? "Yes" : "No");
+    //         if (info && info->valid_until > time(NULL)) {
+    //             // We have valid overload info for this SMF.
+    //             // Let's see if we should throttle this request.
+    //             int random_chance = rand() % 100; // Random number 0-99
+    //             ogs_info("Overload check for SMF [%s]: Reduction metric is [%d%%], random roll is [%d]",
+    //      target_nf_id, info->reduction_metric, random_chance);
+    //             if (random_chance < info->reduction_metric) {
+    //                 // THROTTLE THE REQUEST
+    //                 ogs_warn("THROTTLING request to overloaded SMF [%s]", target_nf_id);
+    //                 // Return an error to prevent the request from being sent
+    //                 // and trigger the appropriate failure handling in the AMF.
+    //                 nas_5gs_send_back_gsm_message(
+    //                     ran_ue_find_by_id(sess->ran_ue_id), sess,
+    //                     OGS_5GSM_CAUSE_NETWORK_FAILURE, 0);
+    //                 return OGS_ERROR;
+    //             }
+    //         } else if (info) {
+    //             // Info is expired, remove it
+    //             ogs_hash_set(overload_peers, target_nf_id, OGS_HASH_KEY_STRING, NULL);
+    //             ogs_free(info);
+    //         }
+    //     }
+    // }
+    // // ==================== YOUR THROTTLING CHECK ENDS HERE ====================
+
+    int r;
+    int rv;
+    ogs_sbi_xact_t *xact = NULL;
+>>>>>>> cdb5f7c6b42ca7163f0ccc35e94cc3f7b61afbf8
 
     ogs_assert(service_type);
     ogs_assert(sess);

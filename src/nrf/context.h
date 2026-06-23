@@ -35,6 +35,7 @@ extern int __nrf_log_domain;
 #undef OGS_LOG_DOMAIN
 #define OGS_LOG_DOMAIN __nrf_log_domain
 
+<<<<<<< HEAD
 #define NRF_MAX_NSSF_POLICY 16
 
 typedef struct nrf_nssf_policy_s {
@@ -48,6 +49,10 @@ typedef struct nrf_context_s {
     ogs_list_t        assoc_list;
     nrf_nssf_policy_t nssf_policy[NRF_MAX_NSSF_POLICY];
     int               num_of_nssf_policy;
+=======
+typedef struct nrf_context_s {
+    ogs_list_t assoc_list;
+>>>>>>> cdb5f7c6b42ca7163f0ccc35e94cc3f7b61afbf8
 } nrf_context_t;
 
 typedef struct nrf_assoc_s nrf_assoc_t;

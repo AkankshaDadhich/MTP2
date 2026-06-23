@@ -1307,7 +1307,11 @@ void smf_sbi_send_overload_rejection(ogs_sbi_stream_t *stream)
      * verifying semantic ownership — that is the gap we demonstrate.
      * Format: semicolon-delimited, "Param: value" per ABNF in TS 29.500. */
     snprintf(oci_header_value, sizeof(oci_header_value),
+<<<<<<< HEAD
              "Timestamp: %s; Period-of-Validity: 5s; "
+=======
+             "Timestamp: %s; Period-of-Validity: 300s; "
+>>>>>>> cdb5f7c6b42ca7163f0ccc35e94cc3f7b61afbf8
              "Overload-Reduction-Metric: 100%%; NF-Instance: %s; "
              "S-NSSAI: {\"sst\": 1, \"sd\": \"000001\"}; DNN: internet",
              time_buf, smf_nf_instance_id_str);
@@ -1327,6 +1331,7 @@ void smf_sbi_send_overload_rejection(ogs_sbi_stream_t *stream)
         ogs_warn("[Token-SMF] OCI sent with Scope-Token (len=%zu)",
                  strlen(smf_self()->oci_scope_token));
     } else {
+<<<<<<< HEAD
         /* No legitimate token — send a syntactically valid but FORGED token.
          * Format matches the real token exactly, but the ECDSA signature bytes
          * are all-zero, so AMF's ecdsa_verify() will return 0 → BLOCKED.
@@ -1346,6 +1351,12 @@ void smf_sbi_send_overload_rejection(ogs_sbi_stream_t *stream)
                            oci_with_forged);
         ogs_warn("[Token-SMF] OCI sent with FORGED Scope-Token "
                  "(all-zero signature — tests ECDSA rejection path)");
+=======
+        ogs_sbi_header_set(response->http.headers, "3gpp-sbi-oci",
+                           oci_header_value);
+        ogs_warn("[Token-SMF] OCI sent WITHOUT Scope-Token "
+                 "(no token from NRF yet)");
+>>>>>>> cdb5f7c6b42ca7163f0ccc35e94cc3f7b61afbf8
     }
 
     // =======================================================

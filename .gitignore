@@ -8,8 +8,11 @@ subprojects/usrsctp
 
 webui/.next
 *.pcap
+<<<<<<< HEAD
 logs_backup/
 *.log
 logs_backup/
 *.log
 venv/
+=======
+>>>>>>> cdb5f7c6b42ca7163f0ccc35e94cc3f7b61afbf8

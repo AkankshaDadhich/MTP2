@@ -27,6 +27,7 @@
  * ===================================================================== */
 #define ORACLE_DEFENSE_ENABLED 1
 
+<<<<<<< HEAD
 /* Stage 3: NRF-backed ECDSA scope token verification at SCP.
  * SCP holds only the NRF public key — cannot issue or forge tokens. */
 #define TOKEN_DEFENSE_ENABLED  1
@@ -96,6 +97,29 @@ static int scp_verify_scope_token(
     scp_ensure_pubkey();
     if (!g_scp_pubkey_loaded) { *reason = "public key not loaded"; return -1; }
     if (!token || !*token)    { *reason = "no token"; return -1; }
+=======
+/* Stage 3: NRF-backed HMAC scope token verification at SCP */
+#define TOKEN_DEFENSE_ENABLED  1
+#define SCP_SCOPE_TOKEN_SECRET  "OCI_NRF_SCOPE_SECRET_KEY_2024"
+#define SCP_SHA256_DIGEST_SIZE  32
+
+static int scp_verify_scope_token(
+        const char *token,
+        uint8_t oci_sst, uint32_t oci_sd,
+        const char **reason)
+{
+    char buf[600];
+    char payload[512];
+    char mac_hex[SCP_SHA256_DIGEST_SIZE * 2 + 1];
+    uint8_t mac[SCP_SHA256_DIGEST_SIZE];
+    char *saveptr = NULL;
+    char *p_nfid, *p_sst, *p_sd, *p_dnn, *p_expiry, *p_hmac;
+    long expiry;
+    unsigned int tok_sst = 0, tok_sd = 0;
+    int k;
+
+    if (!token || !*token) { *reason = "no token"; return -1; }
+>>>>>>> cdb5f7c6b42ca7163f0ccc35e94cc3f7b61afbf8
 
     strncpy(buf, token, sizeof(buf) - 1);
     buf[sizeof(buf) - 1] = '\0';
@@ -105,15 +129,22 @@ static int scp_verify_scope_token(
     p_sd     = strtok_r(NULL, "|", &saveptr);
     p_dnn    = strtok_r(NULL, "|", &saveptr);
     p_expiry = strtok_r(NULL, "|", &saveptr);
+<<<<<<< HEAD
     p_sighex = strtok_r(NULL, "|", &saveptr);
 
     if (!p_nfid || !p_sst || !p_sd || !p_dnn || !p_expiry || !p_sighex) {
+=======
+    p_hmac   = strtok_r(NULL, "|", &saveptr);
+
+    if (!p_nfid || !p_sst || !p_sd || !p_dnn || !p_expiry || !p_hmac) {
+>>>>>>> cdb5f7c6b42ca7163f0ccc35e94cc3f7b61afbf8
         *reason = "malformed token"; return -1;
     }
 
     expiry = strtol(p_expiry, NULL, 10);
     if (time(NULL) > expiry) { *reason = "token expired"; return -1; }
 
+<<<<<<< HEAD
     if ((int)strlen(p_sighex) != ECC_BYTES * 4) {
         *reason = "bad signature length"; return -1;
     }
@@ -134,6 +165,22 @@ static int scp_verify_scope_token(
 
     if (nf_instance_id && strncmp(p_nfid, nf_instance_id, 36) != 0) {
         *reason = "NF identity mismatch (possible token replay)"; return -1;
+=======
+    snprintf(payload, sizeof(payload),
+             "%s|%s|%s|%s|%s", p_nfid, p_sst, p_sd, p_dnn, p_expiry);
+
+    ogs_hmac_sha256(
+        (const uint8_t *)SCP_SCOPE_TOKEN_SECRET,
+        (uint32_t)strlen(SCP_SCOPE_TOKEN_SECRET),
+        (const uint8_t *)payload, (uint32_t)strlen(payload),
+        mac, SCP_SHA256_DIGEST_SIZE);
+
+    for (k = 0; k < SCP_SHA256_DIGEST_SIZE; k++)
+        snprintf(mac_hex + k * 2, 3, "%02x", mac[k]);
+
+    if (strcmp(mac_hex, p_hmac) != 0) {
+        *reason = "HMAC mismatch"; return -1;
+>>>>>>> cdb5f7c6b42ca7163f0ccc35e94cc3f7b61afbf8
     }
 
     sscanf(p_sst, "%u", &tok_sst);
@@ -897,7 +944,10 @@ static int response_handler(
                 clock_gettime(CLOCK_MONOTONIC, &tv0);
                 vr = scp_verify_scope_token(
                         response->oci_scope_token,
+<<<<<<< HEAD
                         response->nf_instance_id,
+=======
+>>>>>>> cdb5f7c6b42ca7163f0ccc35e94cc3f7b61afbf8
                         response->oci_sst, response->oci_sd,
                         &reason);
                 clock_gettime(CLOCK_MONOTONIC, &tv1);

@@ -18,7 +18,10 @@
  */
 
 #include "context.h"
+<<<<<<< HEAD
 #include "nnrf-handler.h"
+=======
+>>>>>>> cdb5f7c6b42ca7163f0ccc35e94cc3f7b61afbf8
 
 static nrf_context_t self;
 
@@ -126,6 +129,7 @@ int nrf_context_parse_config(void)
                     }
                 }
             }
+<<<<<<< HEAD
         } else if (!strcmp(root_key, "nrf")) {
             ogs_yaml_iter_t nrf_iter;
             ogs_yaml_iter_recurse(&root_iter, &nrf_iter);
@@ -189,16 +193,21 @@ int nrf_context_parse_config(void)
                     }
                 }
             }
+=======
+>>>>>>> cdb5f7c6b42ca7163f0ccc35e94cc3f7b61afbf8
         }
     }
 
     rv = nrf_context_validation();
     if (rv != OGS_OK) return rv;
 
+<<<<<<< HEAD
     /* Generate ECDSA key pair at startup so AMF can load the public key
      * before any token has been issued (eager init instead of lazy). */
     nrf_ensure_keys();
 
+=======
+>>>>>>> cdb5f7c6b42ca7163f0ccc35e94cc3f7b61afbf8
     return OGS_OK;
 }
 

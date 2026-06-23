@@ -23,6 +23,7 @@
 #include <arpa/inet.h>
 
 /* -----------------------------------------------------------------------
+<<<<<<< HEAD
  * Stage 3 Token Defense — ECDSA-secp256r1 asymmetric scope token
  *
  * NRF holds PRIVATE key (32 bytes) — only issuer, never shared.
@@ -125,11 +126,43 @@ void nrf_ensure_keys(void)
 /* Generate an ECDSA-signed scope token for ONE authorised S-NSSAI.
  * Token: <nf_id>|<sst>|<sd_hex>|<dnn>|<expiry_unix>|<ecdsa_sig_hex>
  * sig = ECDSA_secp256r1( SHA256(payload) )  — 64 bytes, 128 hex chars.
+=======
+ * Stage 3 Token Defense
+ *
+ * NRF_SCOPE_TOKEN_SECRET  — shared between NRF (issuer), AMF, and SCP
+ *   (verifiers). SMF only stores and forwards the opaque token; it never
+ *   knows the key and therefore cannot forge one.
+ *
+ * NSSF policy table — operator configuration mapping SMF IPv4 address
+ *   to the S-NSSAIs it is authorised to serve.  In a real deployment this
+ *   would be fetched from the NSSF over Nnssf_NSSelection; here we
+ *   simulate it with a static C table so the Open5GS prototype compiles
+ *   without an NSSF REST call while still measuring realistic latency for
+ *   the table-lookup and HMAC-compute steps.
+ * --------------------------------------------------------------------- */
+#define NRF_SCOPE_TOKEN_SECRET  "OCI_NRF_SCOPE_SECRET_KEY_2024"
+
+static const struct {
+    const char *smf_ipv4;
+    uint8_t     sst;
+    uint32_t    sd;
+    const char *dnn;
+} nssf_policy[] = {
+    { "127.0.0.4",  1, 0x000001, "internet" },   /* SMF-A */
+    { "127.0.0.24", 1, 0x000002, "internet" },   /* SMF-B */
+};
+#define NSSF_POLICY_COUNT \
+    (int)(sizeof(nssf_policy) / sizeof(nssf_policy[0]))
+
+/* Generate a signed scope token for ONE authorised S-NSSAI.
+ * Format: <nf_id>|<sst>|<sd_hex>|<dnn>|<expiry_unix>|<hmac_sha256_hex>
+>>>>>>> cdb5f7c6b42ca7163f0ccc35e94cc3f7b61afbf8
  * Caller must ogs_free() the returned string. Returns NULL on error. */
 static char *nrf_generate_scope_token(
         const char *nf_id, uint8_t sst, uint32_t sd, const char *dnn)
 {
     char payload[512];
+<<<<<<< HEAD
     char token[700];
     /* sig = 64 bytes (ECC_BYTES*2); sig_hex = 128 chars + null */
     uint8_t hash[OGS_SHA256_DIGEST_SIZE];   /* 32 bytes */
@@ -142,11 +175,21 @@ static char *nrf_generate_scope_token(
     if (!g_nrf_keys_loaded) return NULL;
 
     expiry = time(NULL) + 3600; /* 10s for expiry experiment — change back to 3600 after */
+=======
+    char token[600];
+    uint8_t mac[OGS_SHA256_DIGEST_SIZE];
+    char mac_hex[OGS_SHA256_DIGEST_SIZE * 2 + 1];
+    time_t expiry;
+    int k;
+
+    expiry = time(NULL) + 3600; /* 1-hour validity */
+>>>>>>> cdb5f7c6b42ca7163f0ccc35e94cc3f7b61afbf8
     snprintf(payload, sizeof(payload),
              "%s|%u|%06x|%s|%ld",
              nf_id, (unsigned)sst, (unsigned)sd,
              dnn ? dnn : "internet", (long)expiry);
 
+<<<<<<< HEAD
     /* SHA-256 hash the payload, then ECDSA-sign the hash */
     ogs_sha256((const uint8_t *)payload, (uint32_t)strlen(payload), hash);
 
@@ -160,6 +203,18 @@ static char *nrf_generate_scope_token(
     sig_hex[ECC_BYTES * 4] = '\0';
 
     snprintf(token, sizeof(token), "%s|%s", payload, sig_hex);
+=======
+    ogs_hmac_sha256(
+        (const uint8_t *)NRF_SCOPE_TOKEN_SECRET,
+        (uint32_t)strlen(NRF_SCOPE_TOKEN_SECRET),
+        (const uint8_t *)payload, (uint32_t)strlen(payload),
+        mac, OGS_SHA256_DIGEST_SIZE);
+
+    for (k = 0; k < OGS_SHA256_DIGEST_SIZE; k++)
+        snprintf(mac_hex + k * 2, 3, "%02x", mac[k]);
+
+    snprintf(token, sizeof(token), "%s|%s", payload, mac_hex);
+>>>>>>> cdb5f7c6b42ca7163f0ccc35e94cc3f7b61afbf8
     return ogs_strdup(token);
 }
 
@@ -310,11 +365,18 @@ bool nrf_nnrf_handle_nf_register(ogs_sbi_nf_instance_t *nf_instance,
                 if (!c_dnn) c_dnn = "internet";
 
                 authorised = false;
+<<<<<<< HEAD
                 for (pi = 0; pi < nrf_self()->num_of_nssf_policy; pi++) {
                     if (strcmp(nrf_self()->nssf_policy[pi].smf_addr,
                                smf_ip) == 0 &&
                             nrf_self()->nssf_policy[pi].sst == c_sst &&
                             nrf_self()->nssf_policy[pi].sd  == c_sd) {
+=======
+                for (pi = 0; pi < NSSF_POLICY_COUNT; pi++) {
+                    if (strcmp(nssf_policy[pi].smf_ipv4, smf_ip) == 0 &&
+                            nssf_policy[pi].sst == c_sst &&
+                            nssf_policy[pi].sd  == c_sd) {
+>>>>>>> cdb5f7c6b42ca7163f0ccc35e94cc3f7b61afbf8
                         authorised = true;
                         break;
                     }

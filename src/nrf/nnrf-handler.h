@@ -47,9 +47,12 @@ bool nrf_nnrf_handle_nf_profile_retrieval(
 bool nrf_nnrf_handle_nf_discover(
         ogs_sbi_stream_t *stream, ogs_sbi_message_t *recvmsg);
 
+<<<<<<< HEAD
 /* Called at startup to generate/load ECDSA key pair eagerly */
 void nrf_ensure_keys(void);
 
+=======
+>>>>>>> cdb5f7c6b42ca7163f0ccc35e94cc3f7b61afbf8
 #ifdef __cplusplus
 }
 #endif
